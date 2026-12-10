@@ -74,3 +74,14 @@ def test_clip_helpers():
     corr = best_correlation(ref, got)
     assert corr["value"] > 0.99 and corr["lag_ms"] == 50
     assert best_correlation(ref, rng.standard_normal(6000).astype(np.float32))["value"] < 0.2
+
+
+def test_audio_classification_ringtone_is_not_a_connected_call():
+    from zalo_call.clip import classify_audio
+    ring = [{"bundle": "com.vng.zalo.zalocall", "output_running": True, "input_running": False}]
+    live = [{"bundle": "com.vng.zalo.zalocall", "output_running": True, "input_running": True}]
+    voice_note = [{"bundle": "com.vng.zalo", "output_running": False, "input_running": True}]
+    assert classify_audio(ring) == "ringing"
+    assert classify_audio(live) == "connected"
+    assert classify_audio(voice_note) == "idle"
+    assert classify_audio([]) == "idle"

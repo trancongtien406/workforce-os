@@ -176,6 +176,17 @@ async def play_and_record(home: Path, clip: Path, settings, log, *, record_tail_
     return {"clip": str(clip), "recording": result}
 
 
+def classify_audio(procs: list) -> str:
+    """'connected' = the call helper has the microphone open AND plays audio; 'ringing' = it only plays audio (the ringtone,
+    seen Dec 10, 23:40: output-only for 30 s before anyone answered); else 'idle'. The main app's voice-message mic doesn't count."""
+    helper = [p for p in procs if "zalocall" in str(p.get("bundle", "")).lower()]
+    if any(p.get("input_running") and p.get("output_running") for p in helper):
+        return "connected"
+    if any(p.get("output_running") for p in helper) and not any(p.get("input_running") for p in helper):
+        return "ringing"
+    return "idle"
+
+
 async def audio_state(home: Path) -> dict | None:
     """Runs `zalo-tap --audio-state` (read-only, no tap): Zalo audio processes' output/input running, devices in use."""
     try:
@@ -192,7 +203,7 @@ async def audio_state(home: Path) -> dict | None:
         if event.get("event") == "audio_state":
             procs = event.get("zalo_processes") or []
             devices = event.get("devices") or []
-            return {"zalo_processes": procs, "zalo_audio_active": any(p.get("output_running") or p.get("input_running") for p in procs),
+            return {"zalo_processes": procs, "zalo_audio_active": any(p.get("output_running") or p.get("input_running") for p in procs), "audio_call": classify_audio(procs),
                     "blackhole_in_use": any("blackhole 2ch" in str(d.get("name", "")).lower() and d.get("running_somewhere") for d in devices)}
     return None
 
@@ -200,7 +211,8 @@ async def audio_state(home: Path) -> dict | None:
 async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool, stop: asyncio.Event) -> None:
     """Armed mode: watch the Zalo call window (AX); when a call is connected, play the clip and record until it ends.
     Presses Answer on an incoming call only when answer=True (the in-app switch)."""
-    ax = await asyncio.create_subprocess_exec(str(home / "bin" / "zalo-ax"), "watch", "--interval", "0.5",
+    ax_args = ["watch", "--interval", "0.5", "--dump-dir", str(home / "logs")]
+    ax = await asyncio.create_subprocess_exec(str(home / "bin" / "zalo-ax"), *ax_args,
                                               stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     log("watch", "start", clip=str(clip), auto_answer=answer, ax_pid=ax.pid)
     call_stop: asyncio.Event | None = None
@@ -208,9 +220,13 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
 
     async def on_state(state: str) -> None:
         nonlocal call_stop, running
-        if state == "incoming":
+        if state in ("incoming", "ringing"):
+            if ring["answered"]:
+                return
+            ring["answered"] = True
+            log("watch", "ringing", source=ring.get("source"), auto_answer=answer)
             if answer:
-                proc = await asyncio.create_subprocess_exec(str(home / "bin" / "zalo-ax"), "press", "answer",
+                proc = await asyncio.create_subprocess_exec(str(home / "bin" / "zalo-ax"), "press", "answer", "--dump-dir", str(home / "logs"),
                                                             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
                 out, _ = await proc.communicate()
                 log("ax", "answer_pressed", result=out.decode(errors="replace").strip()[:300], returncode=proc.returncode)
@@ -226,6 +242,7 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
             log("watch", "call_ended", state=state); call_stop.set()
 
     audio_call = {"on": False}
+    ring: dict = {"answered": False, "source": "ax"}
 
     async def watch_audio() -> None:
         """Audio fallback: the call helper (com.vng.zalo.zalocall) playing or recording audio means a call is connected,
@@ -233,8 +250,15 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
         hits = 0
         while True:
             state = await audio_state(home)
-            active = bool(state and state.get("zalo_audio_active"))
+            kind = (state or {}).get("audio_call", "idle")
+            active = kind == "connected"
             hits = hits + 1 if active else 0
+            if kind == "ringing" and not ring["answered"]:
+                ring["source"] = "audio (ringtone playing, mic closed)"
+                log("audio", "ringing", zalo_processes=state.get("zalo_processes"))
+                await on_state("ringing")
+            elif kind == "idle" and not audio_call["on"]:
+                ring["answered"] = False
             if hits >= 2 and not audio_call["on"]:
                 audio_call["on"] = True
                 log("audio", "call_active", source="zalo-tap --audio-state", zalo_processes=state.get("zalo_processes"), blackhole_in_use=state.get("blackhole_in_use"))
@@ -246,15 +270,24 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
             await asyncio.sleep(1.0)
 
     async def read_ax() -> None:
-        assert ax.stdout
+        nonlocal ax
         while True:
+            assert ax.stdout
             line = await ax.stdout.readline()
             if not line:
-                return
+                # Seen Dec 10 23:18: launchd's zalo-ax was not Accessibility-trusted, exited, and was never restarted.
+                code = await ax.wait()
+                log("ax", "reader_exited", returncode=code, note="retrying in 15 s; if this repeats, Accessibility is not granted to the launchd chain (the audio fallback still works)")
+                await asyncio.sleep(15)
+                ax = await asyncio.create_subprocess_exec(str(home / "bin" / "zalo-ax"), *ax_args,
+                                                          stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                continue
             try:
                 event = json.loads(line.decode(errors="replace"))
             except json.JSONDecodeError:
                 continue
+            if event.get("event") == "call_state" and event.get("state") in ("idle", "ended"):
+                ring["answered"] = False
             log("ax", event.get("event", "line"), **{k: v for k, v in event.items() if k not in ("ts", "stage", "event")})
             if event.get("event") == "call_state":
                 await on_state(str(event.get("state")))

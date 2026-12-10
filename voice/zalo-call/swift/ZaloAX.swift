@@ -17,6 +17,10 @@ let ANSWER = ["trả lời", "nghe máy", "nghe", "chấp nhận", "accept", "an
 let DECLINE = ["từ chối", "decline", "reject"]
 let HANGUP = ["kết thúc", "gác máy", "end call", "hang up", "kết thúc cuộc gọi", "rời cuộc gọi", "leave"]
 let INCOMING_TEXT = ["đang gọi", "cuộc gọi đến", "gọi cho bạn", "is calling", "incoming call", "cuộc gọi thoại", "cuộc gọi video"]
+// The ring dialog of the ZaloCall helper (seen Dec 10, 23:41: AXDialog "Zalo: Cuộc gọi thoại đến"). Missed-call chat lines say "nhỡ", not "đến".
+let RINGING_TEXT = ["cuộc gọi thoại đến", "cuộc gọi video đến", "cuộc gọi đến", "incoming call", "incoming voice call", "incoming video call", "is calling"]
+let ANSWER_WORDS = ["trả lời", "nghe", "chấp nhận", "answer", "accept", "nhấc máy"]
+let NOT_ANSWER_WORDS = ["từ chối", "decline", "reject", "kết thúc", "gác máy", "bỏ qua", "đóng", "close", "tắt", "nhắn tin", "nhắc", "hủy", "cancel", "ẩn"]
 let IN_CALL_TEXT = ["đang trong cuộc gọi", "in call", "tắt mic", "bật mic", "mute"]
 
 func now() -> String { ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withInternetDateTime, .withFractionalSeconds]) }
@@ -35,11 +39,14 @@ func text(_ element: AXUIElement) -> String {
 }
 func children(_ element: AXUIElement) -> [AXUIElement] { (attr(element, kAXChildrenAttribute) as? [AXUIElement]) ?? [] }
 
-struct Node { let element: AXUIElement; let role: String; let label: String; let window: String }
+struct Node { let element: AXUIElement; let role: String; let label: String; let window: String
+  var subrole = "", actions: [String] = [], identifier = "", depth = 0 }
+func actionNames(_ element: AXUIElement) -> [String] { var names: CFArray?; AXUIElementCopyActionNames(element, &names); return (names as? [String]) ?? [] }
 func walk(_ element: AXUIElement, window: String, depth: Int, limit: Int, into nodes: inout [Node]) {
   if nodes.count > 4000 { return }
   let role = (attr(element, kAXRoleAttribute) as? String) ?? ""
-  nodes.append(Node(element: element, role: role, label: text(element), window: window))
+  nodes.append(Node(element: element, role: role, label: text(element), window: window, subrole: (attr(element, kAXSubroleAttribute) as? String) ?? "",
+                    actions: actionNames(element), identifier: (attr(element, "AXIdentifier") as? String) ?? "", depth: depth))
   if depth < limit { for child in children(element) { walk(child, window: window, depth: depth + 1, limit: limit, into: &nodes) } }
 }
 
@@ -91,6 +98,40 @@ func snapshot(limit: Int) -> [Node] {
   return nodes
 }
 
+/** Everything about one element, for calibrating the call dialog: role, subrole, label, description, help, identifier, actions, frame. */
+func describe(_ element: AXUIElement, depth: Int, limit: Int) -> [String: Any] {
+  var out: [String: Any] = ["role": (attr(element, kAXRoleAttribute) as? String) ?? "", "subrole": (attr(element, kAXSubroleAttribute) as? String) ?? "",
+    "title": (attr(element, kAXTitleAttribute) as? String) ?? "", "description": (attr(element, kAXDescriptionAttribute) as? String) ?? "",
+    "value": String(describing: attr(element, kAXValueAttribute) ?? "" as AnyObject).prefix(120).description, "help": (attr(element, "AXHelp") as? String) ?? "",
+    "identifier": (attr(element, "AXIdentifier") as? String) ?? "", "roleDescription": (attr(element, kAXRoleDescriptionAttribute) as? String) ?? "",
+    "actions": actionNames(element), "enabled": (attr(element, kAXEnabledAttribute) as? Bool) ?? true]
+  var names: CFArray?; AXUIElementCopyAttributeNames(element, &names); out["attributes"] = (names as? [String]) ?? []
+  if let button = attr(element, "AXDefaultButton"), CFGetTypeID(button) == AXUIElementGetTypeID() { out["defaultButton"] = describe(button as! AXUIElement, depth: depth + 1, limit: 0) }
+  if let button = attr(element, "AXCancelButton"), CFGetTypeID(button) == AXUIElementGetTypeID() { out["cancelButton"] = describe(button as! AXUIElement, depth: depth + 1, limit: 0) }
+  if depth < limit { out["children"] = children(element).map { describe($0, depth: depth + 1, limit: limit) } }
+  return out
+}
+/** Full AX dump of every ZaloCall-process window, as JSON text. */
+func callHelperDump(limit: Int = 30) -> String {
+  var windowsOut: [[String: Any]] = []
+  for (running, bundle) in zaloApps() where bundle.hasSuffix("zalocall") {
+    let app = AXUIElementCreateApplication(running.processIdentifier)
+    for w in windows(of: app) { windowsOut.append(["bundle": bundle, "pid": Int(running.processIdentifier), "tree": describe(w, depth: 0, limit: limit)]) }
+  }
+  let payload: [String: Any] = ["at": now(), "windows": windowsOut, "window_server": windowServerList()]
+  let data = (try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])) ?? Data()
+  return String(data: data, encoding: .utf8) ?? "{}"
+}
+var dumpDir = ""
+func saveCallDump(reason: String) {
+  guard !dumpDir.isEmpty else { return }
+  try? FileManager.default.createDirectory(atPath: dumpDir, withIntermediateDirectories: true)
+  let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "")
+  let path = "\(dumpDir)/ax-dump-\(stamp).json"
+  try? callHelperDump().write(toFile: path, atomically: true, encoding: .utf8)
+  emit("ax_dump_saved", ["path": path, "reason": reason])
+}
+
 /** On-screen windows of the Zalo processes from the window server (no Accessibility needed): owner, title, layer, bounds. */
 func windowServerList() -> [[String: Any]] {
   let pids = Set(zaloApps().map { $0.0.processIdentifier })
@@ -123,8 +164,10 @@ func classify(_ nodes: [Node]) -> Classified {
   let helperHangup = helperButtons.contains { matches($0, HANGUP) } || helperLabels.contains { matches($0, ["kết thúc", "gác máy"]) }
   let helperAnswer = helperButtons.contains { matches($0, ANSWER) } || helperLabels.contains { matches($0, ["trả lời", "nghe máy", "chấp nhận"]) }
   let helperDecline = helperButtons.contains { matches($0, DECLINE) } || helperLabels.contains { matches($0, DECLINE) }
+  let helperRinging = helperLabels.contains { matches($0, RINGING_TEXT) } && !helperHangup && !helperTimer
   let state: String
-  if (hasAnswer && (incomingText || buttons.contains { matches($0, DECLINE) } || !callWindow.isEmpty)) || (helperAnswer && helperDecline) { state = "incoming" }
+  if helperRinging { state = "ringing" }
+  else if (hasAnswer && (incomingText || buttons.contains { matches($0, DECLINE) } || !callWindow.isEmpty)) || (helperAnswer && helperDecline) { state = "incoming" }
   else if !helperWindows.isEmpty && (helperHangup || helperTimer || helperLabels.contains { matches($0, IN_CALL_TEXT) }) { state = "in_call" }
   else if hasHangup && (timer || !callWindow.isEmpty || texts.contains { matches($0, IN_CALL_TEXT) }) { state = "in_call" }
   else { state = "idle" }
@@ -161,14 +204,22 @@ case "dump":
   for node in snapshot(limit: limit) where !node.label.isEmpty || isButton(node) { emit("node", ["window": node.window, "role": node.role, "label": String(node.label.prefix(200))]) }
 case "state":
   let c = classify(snapshot(limit: 30)); emit("call_state", ["state": c.state, "window": c.window, "buttons": c.buttons, "texts": c.texts])
+case "dump-full":
+  print(callHelperDump(limit: Int(option("--depth", 30))))
 case "watch":
   let interval = option("--interval", 0.5)
-  var last = ""
+  if let i = argv.firstIndex(of: "--dump-dir"), i + 1 < argv.count { dumpDir = argv[i + 1] }
+  var last = "", lastSignature = ""
   emit("watch_start", ["interval_s": interval])
   while true {
-    let c = classify(snapshot(limit: 30))
+    let nodes = snapshot(limit: 30)
+    let c = classify(nodes)
+    // The moment any ZaloCall window with content appears (or changes), save a full AX dump for calibration.
+    let signature = nodes.filter { $0.window.contains("zalocall") }.map { "\($0.window)|\($0.role)|\($0.label)" }.joined(separator: ";")
+    if !signature.isEmpty && signature != lastSignature { saveCallDump(reason: "zalocall window content changed (\(c.state))") }
+    lastSignature = signature
     if c.state != last {
-      let event = (last == "in_call" || last == "incoming") && c.state == "idle" ? "ended" : c.state
+      let event = (last == "in_call" || last == "incoming" || last == "ringing") && c.state == "idle" ? "ended" : c.state
       emit("call_state", ["state": event, "previous": last.isEmpty ? "none" : last, "window": c.window, "buttons": c.buttons, "texts": c.texts])
       last = c.state
     }
@@ -198,33 +249,47 @@ case "press-text":
   exit(pressed ? 0 : 5)
 case "press":
   let which = argv.count > 1 ? argv[1] : ""
-  let cues = which == "answer" ? ANSWER : which == "hangup" ? HANGUP : []
-  guard !cues.isEmpty else { emit("error", ["message": "press answer|hangup"]); exit(1) }
-  // The call UI lives in the ZaloCall helper (com.vng.zalo.zalocall): look there first, then anywhere in Zalo.
+  guard which == "answer" || which == "hangup" else { emit("error", ["message": "press answer|hangup"]); exit(1) }
+  if let i = argv.firstIndex(of: "--dump-dir"), i + 1 < argv.count { dumpDir = argv[i + 1] }
+  let words = which == "answer" ? ANSWER_WORDS : HANGUP
   let nodes = snapshot(limit: 30)
   let helper = nodes.filter { matches($0.window, ["zalocall"]) }
-  var target = helper.first(where: { isButton($0) && matches($0.label, cues) }) ?? nodes.first(where: { isButton($0) && matches($0.label, cues) })
-  var viaParent = 0
-  if target == nil {
-    // Custom-drawn buttons are often AXStaticText/AXGroup with the press action on a parent.
-    for candidate in helper where matches(candidate.label, cues) {
-      var element: AXUIElement? = candidate.element, steps = 0
-      while let current = element, steps <= 4 {
-        var names: CFArray?
-        AXUIElementCopyActionNames(current, &names)
-        if ((names as? [String]) ?? []).contains(kAXPressAction as String) { target = Node(element: current, role: candidate.role, label: candidate.label, window: candidate.window); viaParent = steps; break }
-        element = attr(current, kAXParentAttribute) as! AXUIElement?
-        steps += 1
+  func pressable(_ node: Node) -> Bool { node.actions.contains(kAXPressAction as String) }
+  func labelHit(_ node: Node) -> Bool { matches(node.label, words) && !(which == "answer" && matches(node.label, NOT_ANSWER_WORDS)) }
+  // Every candidate is logged: label/description/help match, then the dialog's default button, then its actionable children.
+  var candidates: [(String, Node)] = []
+  for n in helper where labelHit(n) { candidates.append(("label", n)) }
+  for n in nodes where !helper.contains(where: { $0.element == n.element }) && isButton(n) && matches(n.label, which == "answer" ? ANSWER : HANGUP) { candidates.append(("main-app-button", n)) }
+  if which == "answer" {
+    for (running, bundle) in zaloApps() where bundle.hasSuffix("zalocall") {
+      let app = AXUIElementCreateApplication(running.processIdentifier)
+      for w in windows(of: app) {
+        if let b = attr(w, "AXDefaultButton"), CFGetTypeID(b) == AXUIElementGetTypeID() {
+          candidates.append(("default-button", Node(element: b as! AXUIElement, role: "AXButton", label: text(b as! AXUIElement), window: "default", actions: actionNames(b as! AXUIElement))))
+        }
       }
-      if target != nil { break }
     }
+    for n in helper where pressable(n) && n.role != "AXWindow" && !matches(n.label, NOT_ANSWER_WORDS) && !candidates.contains(where: { $0.1.element == n.element }) { candidates.append(("actionable-child", n)) }
   }
-  guard let target else {
-    emit("press", ["button": which, "ok": false, "reason": "button not found", "helper_windows": Set(helper.map(\.window)).sorted(), "helper_labels": Array(helper.map(\.label).filter { !$0.isEmpty }.prefix(20))])
-    exit(4)
+  emit("press_candidates", ["button": which, "count": candidates.count, "candidates": candidates.prefix(20).map { ["kind": $0.0, "role": $0.1.role, "subrole": $0.1.subrole, "label": String($0.1.label.prefix(80)), "actions": $0.1.actions, "window": $0.1.window] }])
+  if helper.isEmpty { saveCallDump(reason: "press \(which): no ZaloCall window") } else { saveCallDump(reason: "press \(which)") }
+  var pressedOne = false
+  for (kind, node) in candidates {
+    // A label hit on a custom-drawn element: walk up (max 4) to the nearest element with a press action.
+    var element: AXUIElement? = node.element, steps = 0
+    while let current = element, steps <= 4 {
+      if actionNames(current).contains(kAXPressAction as String) {
+        let result = AXUIElementPerformAction(current, kAXPressAction as CFString)
+        emit("press", ["button": which, "kind": kind, "label": node.label, "window": node.window, "parents_up": steps, "ok": result == .success, "ax_error": Int(result.rawValue)])
+        if result == .success { pressedOne = true }
+        break
+      }
+      element = attr(current, kAXParentAttribute) as! AXUIElement?
+      steps += 1
+    }
+    if pressedOne { break }
   }
-  let result = AXUIElementPerformAction(target.element, kAXPressAction as CFString)
-  emit("press", ["button": which, "label": target.label, "window": target.window, "parents_up": viaParent, "ok": result == .success, "ax_error": Int(result.rawValue)])
+  if !pressedOne { emit("press", ["button": which, "ok": false, "reason": candidates.isEmpty ? "no candidate (no ZaloCall window or no Answer-like element)" : "no candidate accepted the press"]); exit(4) }
 default:
   emit("error", ["message": "unknown command \(command)"]); exit(1)
 }
