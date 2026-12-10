@@ -151,3 +151,50 @@ Now (Integration Tested):
   - Upstream's own cards for sensitive actions and WorkforceOS approval cards for outside actions stay. They are the
     safety, not friction.
 
+
+## Auto mode (owner setting) for outside actions — Fixture Tested (unit + bridge tests); live result below
+- **What it is.** It's a per-employee setting in WorkforceOS (`server/workforce/autonomy.ts`, table `employee_autonomy`,
+  migration v6) with mode `approval` (default) or `auto`, an allowlist of `{ action, app? }` and `maxPerHour`
+  (default 3, hard max 10).
+- **How it decides.** The employee still calls `request_approval` with the place and the exact quoted text. In auto mode
+  the request is answered at once when all of these hold:
+  - the action is allowlisted;
+  - the `app` (for example `facebook.com`) appears in the summary;
+  - the summary quotes the exact text;
+  - the hourly cap isn't reached.
+  Otherwise it waits for a person as before.
+- **How it's recorded.** `decidedBy = "policy:auto (owner setting)"`, the reason names who turned the setting on and
+  when, and the audit row is `approval.auto_approve` by actor `system:policy:auto`. It's never recorded as a human
+  approval. `record_external_action` still requires the exact approved text, and one approval still covers one action.
+- **Hard limits.** Only `post_comment`, `post_public`, `send_message`, `send_email` and `reply_review` can be automatic.
+  Refunds, payments, transfers, contracts, data deletion or export, permission and policy changes, irreversible actions,
+  bulk messages and mass actions can never be allowlisted. Only an owner or admin can change the setting.
+- **How to turn it on or off.**
+  - Chat: an outside-action card has a third choice, **"Duyệt & từ nay tự duyệt loại này"**. It approves that one (as
+    the person) and turns auto mode on for that action on that site.
+  - API: `GET` / `PUT /api/workforce/employees/:id/autonomy` with
+    `{ mode, allow: [{ action, app }], maxPerHour }`. Turning it on also answers the pending requests it covers (card
+    marked "Duyệt (tự động)", task resumed, employee told to continue).
+  - Turning it off is API only for now (`mode: "approval"`). There's no chat button for "off" yet.
+- **Not covered.** The policy can't see whether the comment is good: the owner trusts the employee's judgement for the
+  allowlisted kind of action. The hourly cap counts auto approvals only.
+
+## Computer control without the person's mouse — Integration Tested (soul text) / live check below
+- **Root cause, from the live run logs on Dec 10.** The employee clicked by pixel (`click x,y` with
+  `delivery_mode:"foreground"`, and earlier `scope:"desktop"`) and typed with `type_text x,y foreground`. cua-driver
+  reports that as "foreground: exact window activated, hardware pointer moved to the target". `bring_to_front` and
+  foreground `press_key` also front the window.
+- **The background path.** cua-driver 0.63's element path (`element_token` from `get_window_state`, delivery
+  `background`) "moves no cursor or focus".
+- **Change.** The employee rules (`COMPUTER_RULE` in `chat-bridge.ts`, part of every employee's soul) say to read with
+  `get_window_state` and act by `element_token` in the background. Pixel, desktop-scope, `bring_to_front` and foreground
+  are only a fallback, announced in chat first ("Em cần mượn chuột vài giây…").
+- **Argument fixes.** The rules also give the right arguments for the earlier mistakes:
+  - `launch_app` takes `bundle_id`/`name`, not `app_name`;
+  - `bring_to_front` needs `pid`;
+  - `get_accessibility_tree` is deprecated, so use `list_windows` + `get_window_state`.
+- **Existing employees.** Their bots get the current rules when the server starts (`refreshSoul`); text the person
+  wrote before the WorkforceOS block is kept.
+- **Limit.** This is guidance to the model, not enforcement. The cua-driver tools belong to upstream and aren't
+  filtered. Typing into WebKit page fields in the background may not reach the page (cua-driver says the result is
+  "unverifiable"), so the employee can still fall back to the foreground for a send box.

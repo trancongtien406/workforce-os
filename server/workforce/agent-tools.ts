@@ -11,9 +11,10 @@
 // lets /api/internal/* through for exactly that). One token per employee, kept only as its hash here.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import type { EmployeeView, SensitiveAction, TaskState } from "../../shared/workforce/types.ts";
+import type { ApprovalView, EmployeeView, SensitiveAction, TaskState } from "../../shared/workforce/types.ts";
 import type { UserRole } from "./org.ts";
 import { getApproval, requestApproval } from "./approvals.ts";
+import { approveByPolicy, autoDecision } from "./autonomy.ts";
 import { WorkforceError, type Actor, type Ctx } from "./core.ts";
 import { getEmployee } from "./employees.ts";
 import { evaluate } from "./governance.ts";
@@ -139,7 +140,7 @@ export type WorkforceToolName = keyof typeof schemas;
 const DESCRIPTIONS: Record<WorkforceToolName, string> = {
   create_task: "Record a piece of work you were asked to do in this conversation as a tracked task assigned to you. Use it when the message is a real request, not small talk. Returns the task id.",
   update_task: "Move one of your tasks to a working state (QUEUED, PLANNING, RUNNING, WAITING_INPUT, WAITING_EXTERNAL, PAUSED, BLOCKED) with a short reason. A new task is QUEUED: move it to PLANNING or RUNNING before waiting states. Do not use this to wait for an approval; request_approval moves the task to WAITING_APPROVAL itself.",
-  request_approval: "Ask a person to approve a sensitive action on one of your tasks (payment, refund, contract_sign, data_delete, ...). The task waits; the chat shows Duyệt / Từ chối. You cannot approve it yourself.",
+  request_approval: "Ask a person to approve a sensitive action on one of your tasks (payment, refund, contract_sign, data_delete, ...). The task waits; the chat shows Duyệt / Từ chối. You cannot approve it yourself. Exception: if the owner turned on auto mode for this kind of outside action, the answer comes back at once with status approved (decidedBy policy:auto): then do it now with the exact quoted text.",
   attach_evidence: "Attach evidence (what you observed or produced) to one of your tasks.",
   complete_task: "Finish one of your tasks. Requires evidence (attached before or passed here); a claim without evidence is refused.",
   fail_task: "Mark one of your tasks failed, with the reason.",
@@ -168,6 +169,8 @@ export interface ToolDeps {
   /** Opens the employee's computer for one run, or null when none is ready (no desktop app, permissions missing,
    * the bot is not set to This computer). The run goes through upstream's control gate, so a person can take over. */
   computer?: (employeeId: string) => Promise<ComputerLease | null>;
+  /** Tells the chat that the owner's auto mode answered a request (the bridge posts a note in the employee's thread). */
+  onAutoApproved?: (approval: ApprovalView) => void;
 }
 
 const ACTIVE_FOR_TOOLS = new Set(["Offline", "Paused", "HumanControlled", "Error"]);
@@ -203,6 +206,19 @@ export async function callWorkforceTool(ctx: Ctx, orgId: string, employeeId: str
       const task = mine(input.taskId);
       const action = String(input.action);
       const approval = requestApproval(ctx, orgId, { taskId: task.id, employeeId: employee.id, action, summary: String(input.summary), requiredRole: requiredRoleFor(action) }, me);
+      // Auto mode (autonomy.ts): the owner's setting may answer an allowlisted outside action at once. The task never waits;
+      // it is recorded as the policy's decision, and record_external_action still checks the exact text.
+      const decision = autoDecision(ctx, orgId, employee.id, action, String(input.summary));
+      if (decision.auto) {
+        const approved = approveByPolicy(ctx, orgId, approval.id, decision.rule);
+        let now = task.state;
+        if (now === "RECEIVED") { toward(task.id, "QUEUED", "nhận việc"); now = "QUEUED"; }
+        if (now === "QUEUED") { toward(task.id, "PLANNING", "chuẩn bị"); now = "PLANNING"; }
+        if (now !== "RUNNING") toward(task.id, "RUNNING", `tự duyệt theo chế độ tự động: ${action}`);
+        deps.onAutoApproved?.(approved);
+        return { approvalId: approved.id, requiredRole: requiredRoleFor(action), status: approved.status, decidedBy: approved.decidedBy,
+          note: "Auto-approved by the owner's auto-mode setting (not a person). Do exactly what the summary says now, with the exact quoted text, verify it appears, then record_external_action, attach_evidence and complete_task." };
+      }
       // RECEIVED -> QUEUED -> PLANNING -> WAITING_APPROVAL; RUNNING, PLANNING and VALIDATING wait for it directly.
       let state = task.state;
       if (state === "RECEIVED") { toward(task.id, "QUEUED", "nhận việc"); state = "QUEUED"; }

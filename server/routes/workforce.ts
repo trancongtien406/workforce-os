@@ -24,6 +24,7 @@ import { ChatBridge, type BridgeStore } from "../workforce/chat-bridge.ts";
 import { chooseEngine, engineViews, type DetectedEngine } from "../workforce/engines.ts";
 import { learnFromCorrection, workflowSuggestions } from "../workforce/learning.ts";
 import type { EngineLimit } from "../../shared/limit-reset.ts";
+import { getAutonomy, setAutonomy } from "../workforce/autonomy.ts";
 import { answerMcp, employeeForToken, WORKFORCE_MCP_PATH, type ComputerLease, type McpServerHost, type ToolDeps } from "../workforce/agent-tools.ts";
 import { checkEmployeeInput } from "../workforce/employees.ts";
 import { bearerToken } from "../request-auth.ts";
@@ -142,6 +143,16 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
       }
       if (id && !sub && method === "GET") return json(res, 200, { employee: getEmployee(c, orgId, id), tasks: listTasks(c, orgId, { employeeId: id, limit: 100 }) });
       if (id && !sub && method === "DELETE") { deleteEmployee(c, orgId, actor(), id); return json(res, 200, { ok: true }); }
+      // Auto mode (autonomy.ts): GET the setting; PUT { mode: "approval" | "auto", allow: [{ action, app? }], maxPerHour }.
+      // Turning it on answers the pending requests it covers, as the policy, and resumes those tasks.
+      if (id && sub === "autonomy" && method === "GET") return json(res, 200, { autonomy: getAutonomy(c, orgId, id) });
+      if (id && sub === "autonomy" && (method === "PUT" || method === "POST")) {
+        const input = await body();
+        const autonomy = setAutonomy(c, orgId, me, id, { mode: input.mode, allow: input.allow, maxPerHour: input.maxPerHour });
+        const resume = deps.resume ? (botId: string, thread: string, text: string) => deps.resume!(botId, thread, text, auth) : undefined;
+        const applied = autonomy.mode === "auto" && bridge ? bridge.applyAutonomy(id, resume) : [];
+        return json(res, 200, { autonomy, applied });
+      }
       if (id && sub === "state" && method === "POST") {
         const input = await body();
         if (!EMPLOYEE_STATES.includes(input.state as EmployeeState)) throw new WorkforceError("invalid", "unknown employee state");
@@ -211,7 +222,7 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
     throw new WorkforceError("not_found", "no such WorkforceOS endpoint");
   };
 
-  const toolDeps: ToolDeps = { computer: async (employeeId) => {
+  const toolDeps: ToolDeps = { onAutoApproved: (approval) => bridge?.noteAutoApproved(approval), computer: async (employeeId) => {
     const link = bridge?.linkFor(employeeId);
     return link && deps.computer ? await deps.computer(link.botId, link.threadId) : null;
   } };

@@ -409,6 +409,22 @@ CREATE TABLE employee_tool_tokens (
 );
 `,
   },
+  {
+    version: 6,
+    name: "employee autonomy (auto mode for allowlisted outside actions)",
+    sql: `
+CREATE TABLE employee_autonomy (
+  org_id TEXT NOT NULL REFERENCES organizations(id),
+  employee_id TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  mode TEXT NOT NULL CHECK (mode IN ('approval', 'auto')),
+  allow TEXT NOT NULL DEFAULT '[]',
+  max_per_hour INTEGER NOT NULL DEFAULT 3,
+  updated_at INTEGER NOT NULL,
+  updated_by TEXT NOT NULL,
+  PRIMARY KEY (org_id, employee_id)
+);
+`,
+  },
 ];
 
 export const ENTITY_TABLES = [

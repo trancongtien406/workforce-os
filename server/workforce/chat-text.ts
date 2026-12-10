@@ -8,6 +8,9 @@ export const TASK_STATE_VI: Record<TaskState, string> = {
 };
 
 export const APPROVAL_OPTIONS = ["Duyệt", "Từ chối"] as const;
+/** Third choice on an outside-action card (autonomy.ts): approve this one and let the employee do this kind of action on
+ * this site without a card from now on (auto mode, owner/admin only). */
+export const AUTO_OPTION = "Duyệt & từ nay tự duyệt loại này";
 
 /** What an approval asks for, in the words a manager reads (unknown actions keep their name). */
 export const ACTION_VI: Record<string, string> = {

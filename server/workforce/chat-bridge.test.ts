@@ -6,7 +6,10 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { DATA_DIR } from "../config.ts";
 import type { ModelSelection } from "../contracts.ts";
 import { Store } from "../store.ts";
-import { allowedRealBrowsers, ChatBridge, employeeSoul } from "./chat-bridge.ts";
+import { allowedRealBrowsers, ChatBridge, COMPUTER_RULE, employeeSoul, siteOf } from "./chat-bridge.ts";
+import { getAutonomy, POLICY_DECIDER, setAutonomy } from "./autonomy.ts";
+import { AUTO_OPTION } from "./chat-text.ts";
+import { getApproval } from "./approvals.ts";
 import { actionVi, approvalQuestion, roleVi } from "./chat-text.ts";
 import { addEvidence, createTask, listTasks, transitionTask } from "./tasks.ts";
 import { decideApproval, listApprovals } from "./approvals.ts";
@@ -178,4 +181,74 @@ describe("employee soul: web work on the person's accounts", () => {
     expect(soul).toContain("không được làm trong trình duyệt tích hợp");
     expect(soul).not.toContain("dùng Safari");
   });
+
+  it("auto mode: turning it on answers the pending allowlisted card as the policy and resumes the employee; others still wait", () => {
+    const { ctx, org, employee, bridge, stop, seed, work, lines } = setup();
+    const lan: Actor = { kind: "employee", id: employee.id };
+    const sent: string[] = [];
+    const ask = (title: string, action: string, summary: string) => {
+      const task = work(title);
+      transitionTask(ctx, org, task.id, "RUNNING", lan, "bắt đầu");
+      const approval = requestApproval(ctx, org, { taskId: task.id, employeeId: employee.id, action, summary, requiredRole: "manager" }, lan);
+      transitionTask(ctx, org, task.id, "WAITING_APPROVAL", lan, "cần duyệt", { approvalId: approval.id });
+      return { task, approval };
+    };
+    const fb = ask("Bình luận", "post_comment", "Nơi đăng: tác giả Trang Mẫu — https://www.facebook.com/mau/posts/1. Nội dung nguyên văn: “Chúc mừng!”");
+    const refund = ask("Hoàn cọc", "refund", "Hoàn cọc TEST-0001: “500.000đ”");
+    setAutonomy(ctx, org, seed.ownerActor, employee.id, { mode: "auto", allow: [{ action: "post_comment", app: "facebook" }] });
+    expect(bridge.applyAutonomy(employee.id, (_b, _t, text) => { sent.push(text); })).toEqual([fb.approval.id]);
+    expect(getApproval(ctx, org, fb.approval.id)).toMatchObject({ status: "approved", decidedBy: POLICY_DECIDER });
+    expect(getApproval(ctx, org, refund.approval.id).status).toBe("pending");
+    expect(listTasks(ctx, org, { employeeId: employee.id }).find((task) => task.id === fb.task.id)!.state).toBe("RUNNING");
+    const card = lines().find((line) => line.card?.requestId === `wf-apr-${fb.approval.id}`)!;
+    expect(card.card!.answeredText).toBe("Duyệt (tự động)");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("Chế độ tự động (chủ sở hữu bật) đã DUYỆT");
+    stop();
+  });
+
+  it("tells employees to control the computer by element in the background (no real mouse), with the right tool arguments", () => {
+    const soul = employeeSoul({ name: "Lan", roleTitle: "Lễ tân", roleDescription: "", responsibilities: [], scope: { allowedApps: ["Safari"] } });
+    expect(soul).toContain(COMPUTER_RULE);
+    expect(COMPUTER_RULE).toContain("element_token");
+    expect(COMPUTER_RULE).toContain("delivery_mode \"background\"");
+    expect(COMPUTER_RULE).toContain("com.apple.Safari");
+    expect(COMPUTER_RULE).toContain("không có app_name");
+    expect(COMPUTER_RULE).toContain("bring_to_front cần pid");
+    expect(COMPUTER_RULE).toContain("get_accessibility_tree đã bỏ");
+  });
+
+  it("an existing employee's bot gets the current rules on attach, keeping what the person wrote before them", () => {
+    const { store, link, employee, bridge, stop } = setup();
+    store.patchBot(link.botId, { soul: "Template soul.\n\nBạn là Lan, Lễ tân (nhân viên AI trong WorkforceOS).\nluật cũ" });
+    bridge.attachBot(employee);
+    const soul = store.bot(link.botId)!.soul!;
+    expect(soul.startsWith("Template soul.")).toBe(true);
+    expect(soul).not.toContain("luật cũ");
+    expect(soul).toContain(employeeSoul(employee));
+    stop();
+  });
+
+  it("an outside-action card offers \"Duyệt & từ nay tự duyệt loại này\": approves it and turns auto mode on for that site", () => {
+    const { ctx, org, link, employee, bridge, stop, seed, work, lines } = setup();
+    const lan: Actor = { kind: "employee", id: employee.id };
+    const task = work("Bình luận");
+    transitionTask(ctx, org, task.id, "RUNNING", lan, "bắt đầu");
+    const approval = requestApproval(ctx, org, { taskId: task.id, employeeId: employee.id, action: "post_comment", summary: "Nơi đăng: https://www.facebook.com/mau/posts/1 — “Chúc mừng!”", requiredRole: "manager" }, lan);
+    transitionTask(ctx, org, task.id, "WAITING_APPROVAL", lan, "cần duyệt", { approvalId: approval.id });
+    const card = lines().find((line) => line.card?.requestId === `wf-apr-${approval.id}`)!;
+    expect(card.card!.options).toEqual(["Duyệt", "Từ chối", AUTO_OPTION]);
+    expect(bridge.resolveCard(link.threadId, card.card!.requestId!, "answer", AUTO_OPTION, seed.ownerActor)).toMatchObject({ body: { outcome: "approved" } });
+    expect(getApproval(ctx, org, approval.id).decidedBy).not.toBe(POLICY_DECIDER); // this one was the person's
+    expect(getAutonomy(ctx, org, employee.id)).toMatchObject({ mode: "auto", allow: [{ action: "post_comment", app: "facebook.com" }] });
+    expect(siteOf("xem https://m.facebook.com/x")).toBe("m.facebook.com");
+    // A refund card has no such option.
+    const refundTask = work("Hoàn cọc");
+    transitionTask(ctx, org, refundTask.id, "RUNNING", lan, "bắt đầu");
+    const refund = requestApproval(ctx, org, { taskId: refundTask.id, employeeId: employee.id, action: "refund", summary: "Hoàn “500.000đ”", requiredRole: "manager" }, lan);
+    transitionTask(ctx, org, refundTask.id, "WAITING_APPROVAL", lan, "cần duyệt", { approvalId: refund.id });
+    expect(lines().find((line) => line.card?.requestId === `wf-apr-${refund.id}`)!.card!.options).toEqual(["Duyệt", "Từ chối"]);
+    stop();
+  });
 });
+
