@@ -5,7 +5,7 @@ import { requireUser, roleRank, type UserRole } from "./org.ts";
 import { scrubForStorage } from "./secrets.ts";
 
 type Row = { id: string; org_id: string; task_id: string | null; employee_id: string | null; action: string; summary: string; status: ApprovalView["status"]; required_role: UserRole; requested_at: number; expires_at: number | null; decided_at: number | null; decided_by: string | null; reason: string | null };
-const view = (row: Row): ApprovalView => ({ id: row.id, orgId: row.org_id, taskId: row.task_id, employeeId: row.employee_id, action: row.action, summary: row.summary, status: row.status, requestedAt: row.requested_at, decidedAt: row.decided_at, decidedBy: row.decided_by, reason: row.reason });
+const view = (row: Row): ApprovalView => ({ id: row.id, orgId: row.org_id, taskId: row.task_id, employeeId: row.employee_id, action: row.action, summary: row.summary, requiredRole: row.required_role, status: row.status, requestedAt: row.requested_at, decidedAt: row.decided_at, decidedBy: row.decided_by, reason: row.reason });
 
 export function requestApproval(ctx: Ctx, orgId: string, input: { taskId?: string; employeeId?: string; action: string; summary: string; requiredRole: UserRole; ttlMs?: number }, actor: Actor): ApprovalView {
   const id = newId("apr");

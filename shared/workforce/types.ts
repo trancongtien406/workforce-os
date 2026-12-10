@@ -127,6 +127,8 @@ export interface ApprovalView {
   employeeId: string | null;
   action: string;
   summary: string;
+  /** The lowest role that may decide it. */
+  requiredRole: "viewer" | "operator" | "manager" | "admin" | "owner";
   status: "pending" | "approved" | "rejected" | "expired";
   requestedAt: number;
   decidedAt: number | null;

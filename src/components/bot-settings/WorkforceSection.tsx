@@ -43,44 +43,58 @@ export function workforceBody(form: WorkforceForm) {
   };
 }
 
+const heading = "text-[15px] font-medium text-ink";
+const hint = "mt-0.5 text-[13px] text-ink-secondary";
+
 export function WorkforceSection({ form, onChange, onRole }: { form: WorkforceForm | null; onChange(next: WorkforceForm | null): void; onRole?(id: RoleTemplateId): void }) {
-  return <div className="space-y-4" data-new-bot-workforce={form ? form.roleTemplate : "off"}>
-    <label className="flex items-start gap-2 text-[13px] text-ink">
-      <input type="checkbox" checked={form !== null} onChange={(event) => { onChange(event.target.checked ? workforceFormFor("general_assistant") : null); if (event.target.checked) onRole?.("general_assistant"); }} className="mt-0.5" />
-      <span>Làm nhân viên AI (WorkforceOS)
-        <span className="mt-0.5 block text-[12px] text-ink-secondary">Bạn vẫn giao việc bằng cách nhắn tin cho bot. Tiến độ, kết quả và yêu cầu duyệt hiện ngay trong cuộc trò chuyện.</span>
+  return <div className="space-y-5" data-new-bot-workforce={form ? form.roleTemplate : "off"}>
+    <label className="flex cursor-pointer items-start gap-3">
+      <input type="checkbox" className="mt-1 accent-accent" checked={form !== null}
+        onChange={(event) => { onChange(event.target.checked ? workforceFormFor("general_assistant") : null); if (event.target.checked) onRole?.("general_assistant"); }} />
+      <span className="min-w-0">
+        <span className={`block ${heading}`}>Làm nhân viên AI (WorkforceOS)</span>
+        <span className={`block ${hint}`}>Bạn vẫn giao việc bằng cách nhắn tin cho bot. Tiến độ, kết quả và yêu cầu duyệt hiện ngay trong cuộc trò chuyện.</span>
       </span>
     </label>
     {form && <>
-      <label className="block text-[13px] text-ink-secondary">Mẫu vai trò
-        <Select size="lg" className="mt-1.5 w-full" value={form.roleTemplate} onChange={(event) => { const id = event.target.value as RoleTemplateId; onChange(workforceFormFor(id)); onRole?.(id); }}>
+      <label className="block">
+        <span className={`block ${heading}`}>Mẫu vai trò</span>
+        <span className={`block ${hint}`}>{roleTemplate(form.roleTemplate).description.vi}</span>
+        <Select size="lg" className="mt-2 w-full" value={form.roleTemplate} onChange={(event) => { const id = event.target.value as RoleTemplateId; onChange(workforceFormFor(id)); onRole?.(id); }}>
           {ROLE_TEMPLATES.map((template) => <option key={template.id} value={template.id}>{template.title.vi}</option>)}
         </Select>
-        <span className="mt-1 block text-[12px]">{roleTemplate(form.roleTemplate).description.vi}</span>
       </label>
-      <label className="block text-[13px] text-ink-secondary">Kỹ năng (cách nhau bằng dấu phẩy)
-        <input className={`${inputCls} mt-1.5`} value={form.skills} onChange={(event) => onChange({ ...form, skills: event.target.value })} />
+      <label className="block">
+        <span className={`block ${heading}`}>Kỹ năng</span>
+        <span className={`block ${hint}`}>Cách nhau bằng dấu phẩy.</span>
+        <input className={`${inputCls} mt-2`} value={form.skills} onChange={(event) => onChange({ ...form, skills: event.target.value })} />
       </label>
-      <div className="grid gap-3 sm:grid-cols-3">
-        {([["apps", "Ứng dụng được dùng"], ["domains", "Tên miền được truy cập"], ["folders", "Thư mục được dùng"]] as const).map(([key, label]) =>
-          <label key={key} className="block text-[13px] text-ink-secondary">{label}
-            <textarea rows={3} className={`${inputCls} mt-1.5`} value={form[key]} placeholder="Mỗi dòng một mục" onChange={(event) => onChange({ ...form, [key]: event.target.value })} />
-          </label>)}
+      <div>
+        <div className={heading}>Phạm vi được dùng</div>
+        <div className={hint}>Nhân viên chỉ được chạm vào những mục này. Mỗi dòng một mục.</div>
+        <div className="mt-2 grid gap-3 sm:grid-cols-3">
+          {([["apps", "Ứng dụng"], ["domains", "Tên miền"], ["folders", "Thư mục"]] as const).map(([key, label]) =>
+            <label key={key} className="block text-[13px] text-ink-secondary">{label}
+              <textarea rows={3} className={`${inputCls} mt-1.5`} value={form[key]} onChange={(event) => onChange({ ...form, [key]: event.target.value })} />
+            </label>)}
+        </div>
       </div>
-      <label className="block text-[13px] text-ink-secondary">Mức tự chủ
-        <Select size="lg" className="mt-1.5 w-full" value={form.autonomy} onChange={(event) => onChange({ ...form, autonomy: event.target.value as AutonomyLevel })}>
+      <label className="block">
+        <span className={`block ${heading}`}>Mức tự chủ</span>
+        <Select size="lg" className="mt-2 w-full" value={form.autonomy} onChange={(event) => onChange({ ...form, autonomy: event.target.value as AutonomyLevel })}>
           {AUTONOMY_LEVELS.map((level) => <option key={level} value={level}>{AUTONOMY_VI[level]}</option>)}
         </Select>
       </label>
-      <fieldset className="text-[13px] text-ink-secondary">
-        <legend>Luôn cần người duyệt</legend>
-        <div className="mt-1.5 grid gap-1 sm:grid-cols-2">
+      <fieldset>
+        <legend className={heading}>Luôn cần người duyệt</legend>
+        <div className={hint}>Nhân viên dừng lại và hỏi bạn trong cuộc trò chuyện trước khi làm những việc này.</div>
+        <div className="mt-2 grid gap-x-4 gap-y-2 sm:grid-cols-2">
           {SENSITIVE_ACTIONS.map((action) => {
             const fixed = action === "permission_change" || action === "policy_change";
-            return <label key={action} className="flex items-center gap-2 text-ink">
-              <input type="checkbox" disabled={fixed} checked={fixed || form.requireApprovalFor.includes(action)}
+            return <label key={action} className="flex items-center gap-2 text-[13px] text-ink">
+              <input type="checkbox" className="accent-accent" disabled={fixed} checked={fixed || form.requireApprovalFor.includes(action)}
                 onChange={(event) => onChange({ ...form, requireApprovalFor: event.target.checked ? [...form.requireApprovalFor, action] : form.requireApprovalFor.filter((one) => one !== action) })} />
-              {ACTION_VI[action]}{fixed ? " (luôn bật)" : ""}
+              {ACTION_VI[action]}{fixed ? <span className="text-ink-secondary"> · luôn bật</span> : null}
             </label>;
           })}
         </div>

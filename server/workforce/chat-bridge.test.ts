@@ -7,6 +7,7 @@ import { DATA_DIR } from "../config.ts";
 import type { ModelSelection } from "../contracts.ts";
 import { Store } from "../store.ts";
 import { ChatBridge, employeeSoul } from "./chat-bridge.ts";
+import { actionVi, approvalQuestion, roleVi } from "./chat-text.ts";
 import { addEvidence, createTask, listTasks, transitionTask } from "./tasks.ts";
 import { decideApproval, listApprovals } from "./approvals.ts";
 import { requestApproval } from "./approvals.ts";
@@ -88,7 +89,7 @@ describe("chat-first employees", () => {
     transitionTask(ctx, org, task.id, "WAITING_APPROVAL", lan, "hoàn tiền cần quản lý", { approvalId: approval.id });
     const card = lines().find((line) => line.card?.requestId === `wf-apr-${approval.id}`)!;
     expect(card.kind).toBe("options");
-    expect(card.card).toMatchObject({ options: ["Duyệt", "Từ chối"], fixedOptions: true, requestType: "question", title: "Cần duyệt: refund" });
+    expect(card.card).toMatchObject({ options: ["Duyệt", "Từ chối"], fixedOptions: true, requestType: "question", title: "Cần duyệt: Hoàn tiền", subtitle: "Hoàn tiền: Hoàn tiền đặt cọc 500.000đ cho phòng 305 (cần quản lý trở lên duyệt)" });
     // Not ours / unknown card: left to upstream.
     expect(bridge.resolveCard(link.threadId, "something-else", "allow", undefined, seed.ownerActor)).toBeNull();
     const answered = bridge.resolveCard(link.threadId, card.card!.requestId!, "answer", "Duyệt", seed.ownerActor);
@@ -114,5 +115,14 @@ describe("chat-first employees", () => {
       expect(texts().at(-1)).toBe("Đã nhận việc: Tin nhắn: Chị Hoa: còn phòng đôi tối 20/12 không?");
       stop();
     });
+  });
+
+  it("approval wording is Vietnamese: the action, the summary and who may decide", () => {
+    expect(actionVi("refund")).toBe("Hoàn tiền");
+    expect(actionVi("send_bulk_email")).toBe("send bulk email");
+    expect(roleVi("manager")).toBe("quản lý");
+    expect(approvalQuestion({ action: "payment", summary: "Thanh toán 2.000.000đ tiền điện", requiredRole: "manager" }))
+      .toBe("Thanh toán: Thanh toán 2.000.000đ tiền điện (cần quản lý trở lên duyệt)");
+    expect(approvalQuestion({ action: "permission_change", summary: "Cấp quyền", requiredRole: "admin" })).toContain("cần quản trị viên trở lên");
   });
 });

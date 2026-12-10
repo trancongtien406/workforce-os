@@ -13,7 +13,7 @@ import type { Store } from "../store.ts";
 import { decideApproval, listApprovals } from "./approvals.ts";
 import { mountEmployeeTools, unmountEmployeeTools, type McpServerHost } from "./agent-tools.ts";
 import { WorkforceError, type Actor, type Ctx } from "./core.ts";
-import { APPROVAL_OPTIONS } from "./chat-text.ts";
+import { actionVi, APPROVAL_OPTIONS, approvalQuestion } from "./chat-text.ts";
 import { createEmployee, setEmployeeState } from "./employees.ts";
 import { getTask, onTaskEvent, transitionTask } from "./tasks.ts";
 import type { CreateEmployeeInput } from "../../shared/workforce/types.ts";
@@ -152,8 +152,8 @@ export class ChatBridge {
       if (this.store.messagesFor(link.threadId).some((line) => line.card?.requestId === requestId)) continue;
       const bot = this.store.bot(link.botId);
       this.store.appendMessage(link.threadId, {
-        role: "bot", kind: "options", text: approval.summary,
-        card: { title: `Cần duyệt: ${approval.action}`, subtitle: approval.summary, options: [...APPROVAL_OPTIONS], fixedOptions: true, requestType: "question", requestId },
+        role: "bot", kind: "options", text: approvalQuestion(approval),
+        card: { title: `Cần duyệt: ${actionVi(approval.action)}`, subtitle: approvalQuestion(approval), options: [...APPROVAL_OPTIONS], fixedOptions: true, requestType: "question", requestId },
         from: { botId: link.botId, name: bot?.name ?? "", ...(bot?.color ? { color: bot.color } : {}) },
       } as never);
     }

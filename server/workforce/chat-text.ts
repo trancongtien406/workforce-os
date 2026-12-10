@@ -8,3 +8,20 @@ export const TASK_STATE_VI: Record<TaskState, string> = {
 };
 
 export const APPROVAL_OPTIONS = ["Duyệt", "Từ chối"] as const;
+
+/** What an approval asks for, in the words a manager reads (unknown actions keep their name). */
+export const ACTION_VI: Record<string, string> = {
+  payment: "Thanh toán", money_transfer: "Chuyển tiền", refund: "Hoàn tiền", contract_sign: "Ký hợp đồng", data_delete: "Xóa dữ liệu",
+  permission_change: "Đổi quyền", sensitive_data_export: "Xuất dữ liệu nhạy cảm", policy_change: "Đổi chính sách",
+  commitment_beyond_authority: "Cam kết vượt thẩm quyền", irreversible: "Hành động không hoàn tác được",
+};
+export const actionVi = (action: string): string => ACTION_VI[action] ?? action.replace(/_/g, " ");
+
+/** The lowest role that may decide, as people say it. */
+export const ROLE_VI: Record<string, string> = { viewer: "người xem", operator: "nhân viên vận hành", manager: "quản lý", admin: "quản trị viên", owner: "chủ sở hữu" };
+export const roleVi = (role: string): string => ROLE_VI[role] ?? role;
+
+/** The question an approval card asks. Upstream's question card shows this line as its title (or expands it when long):
+ * what needs approval, the summary, and who may decide. */
+export const approvalQuestion = (approval: { action: string; summary: string; requiredRole: string }): string =>
+  `${actionVi(approval.action)}: ${approval.summary} (cần ${roleVi(approval.requiredRole)} trở lên duyệt)`;
