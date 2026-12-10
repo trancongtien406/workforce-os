@@ -272,8 +272,8 @@ describe("durable owner memory in the chat", () => {
     store.patchTask(link.botId, link.threadId, { usage: { ...usage, context: { tokens: 170_000, window: 258_400 } } } as never); // the change event runs the check
     const soul = store.bot(link.botId)!.soul!;
     expect(soul).toContain("Điều em biết chắc về chủ");
-    expect(soul).toContain("• Luôn xưng em với khách.");
-    expect(soul).toContain("• Trang Lễ Tân AI là sản phẩm của mình, giá 299k một tháng.");
+    expect(soul).toContain("Chủ đã dặn (quy tắc lâu dài):\n• Luôn xưng em với khách");
+    expect(soul).toContain("• Trang Lễ Tân AI là sản phẩm của mình, giá 299k một tháng");
     expect(soul).not.toContain("DUYỆT");
     expect(soul).toContain(`Việc "Giới thiệu trang Lễ Tân AI" (${task.id})`);
     expect(soul).toContain(employeeSoul(employee));
@@ -288,12 +288,15 @@ describe("owner memory backfill", () => {
     const { store, employee, link, stop, ctx, org } = setup();
     stop(); // as if the app ran an older version: nothing listening
     store.appendMessage(link.threadId, { role: "user", kind: "text", text: "Fanpage Lễ Tân AI của mình chuyên lễ tân ảo cho khách sạn nhỏ." } as never);
+    const { task } = createTask(ctx, org, { kind: "employee", id: employee.id }, { title: "Việc cũ đang chờ", employeeId: employee.id, source: "human" });
+    transitionTask(ctx, org, task.id, "QUEUED", { kind: "employee", id: employee.id }, "nhận việc");
     const again = new ChatBridge(ctx, org, store);
     const off = again.attach();
     again.attachBot(employee);
     again.attachBot(employee);
     const soul = store.bot(link.botId)!.soul!;
     expect(soul.match(/• Fanpage Lễ Tân AI/g)).toHaveLength(1);
+    expect(soul).toContain(`Việc đang dở (điểm lưu):\nViệc "Việc cũ đang chờ" (${task.id}), trạng thái QUEUED.`);
     off();
   });
 });

@@ -17,7 +17,7 @@ import { WorkforceError, type Actor, type Ctx } from "./core.ts";
 import { actionVi, APPROVAL_OPTIONS, approvalQuestion, AUTO_OPTION } from "./chat-text.ts";
 import { createEmployee, getEmployee, setEmployeeState } from "./employees.ts";
 import { getTask, listTasks, onTaskEvent, transitionTask } from "./tasks.ts";
-import { captureOwnerMessage, contextPressure, openCheckpoints, pinnedBlock, writeCheckpoint } from "./owner-memory.ts";
+import { backfillCheckpoints, captureOwnerMessage, contextPressure, openCheckpoints, pinnedBlock, writeCheckpoint } from "./owner-memory.ts";
 import { startFresh } from "../fresh-start.ts";
 import { TERMINAL_TASK_STATES } from "../../shared/workforce/types.ts";
 import type { CreateEmployeeInput } from "../../shared/workforce/types.ts";
@@ -83,7 +83,7 @@ export function employeeSoul(employee: Pick<EmployeeView, "name" | "roleTitle" |
 }
 
 /** Durable memory (owner-memory.ts): what the owner says is saved by the employee and by a server-side safety net. */
-export const MEMORY_RULE = "Ghi nhớ bền: khi chủ cho biết thông tin, quy tắc, sở thích hoặc sửa lại điều gì về họ, doanh nghiệp hay sản phẩm, gọi store_memory ngay (kind semantic cho thông tin, procedural cho quy tắc; key \"owner:<chủ đề ngắn>\"; sửa lại thì lưu cùng key). Không lưu mật khẩu, OTP, số thẻ, token. Khi update_task, ghi next (bước tiếp theo) và decisions. Phiên có thể được mở mới khi ngữ cảnh đầy: lúc đó tin vào khối \"Điều em biết chắc\" và điểm lưu bên dưới, gọi list_my_tasks/recall_memory trước khi hỏi lại chủ.";
+export const MEMORY_RULE = "Ghi nhớ bền: khi chủ cho biết thông tin, quy tắc lâu dài, sở thích hoặc sửa lại điều gì về họ, doanh nghiệp hay sản phẩm, gọi store_memory ngay (kind semantic cho thông tin, procedural cho quy tắc lâu dài; key \"owner:<chủ đề ngắn>\"; sửa lại thì lưu cùng key). Lệnh cho việc đang làm (\"đi lướt cmt\", \"tham gia nhóm\") không phải quy tắc lâu dài: ghi vào task (update_task next/decisions). Không lưu mật khẩu, OTP, số thẻ, token. Khi được hỏi em nhớ gì: gọi recall_memory trước; chỉ nói điều có trong ghi nhớ, còn lại nói \"chưa có trong ghi nhớ\"; tách rõ điều chủ đã nói/dặn với quy định vai trò/hệ thống trong hướng dẫn này. Phiên có thể được mở mới khi ngữ cảnh đầy: lúc đó tin vào khối \"Điều em biết chắc\" và điểm lưu bên dưới, gọi list_my_tasks/recall_memory trước khi hỏi lại chủ.";
 
 /** Starts the employee's next turn in its thread (upstream's own send, wired in index.ts). */
 export type ResumeTurn = (botId: string, threadId: string, text: string) => void;
@@ -136,7 +136,11 @@ export class ChatBridge {
   /** Gives an existing employee a bot (also used to adopt employees created before the chat-first change). */
   attachBot(employee: EmployeeView): EmployeeBotLink {
     const existing = this.linkFor(employee.id);
-    if (existing) { this.backfillOwnerMemory(existing); this.refreshSoul(employee, existing.botId); this.mountTools(existing); return existing; }
+    if (existing) {
+      this.backfillOwnerMemory(existing);
+      try { backfillCheckpoints(this.ctx, this.orgId, listTasks(this.ctx, this.orgId, { employeeId: employee.id, limit: 20 }).filter((task) => !TERMINAL_TASK_STATES.includes(task.state))); } catch { /* never blocks start */ }
+      this.refreshSoul(employee, existing.botId); this.mountTools(existing); return existing;
+    }
     const place = employeePlace(employee.scope.allowedApps);
     const bot = this.store.createBot({ name: employee.name, title: employee.roleTitle, description: employee.roleDescription, soul: employeeSoul(employee), ...(place ? { computer: place } : {}) });
     this.link(employee.id, bot.id, bot.threadId);
