@@ -51,7 +51,7 @@ export const TASK_STATE_VI: Record<TaskState, string> = {
 export const PRIORITY_VI: Record<TaskPriority, string> = { low: "Thấp", normal: "Bình thường", high: "Cao", urgent: "Khẩn cấp" };
 
 export const SENSITIVE_VI: Record<string, string> = {
-  payment: "Thanh toán", money_transfer: "Chuyển tiền", contract_signing: "Ký hợp đồng", customer_data_export: "Xuất dữ liệu khách hàng",
-  data_deletion: "Xóa dữ liệu", credential_change: "Đổi thông tin đăng nhập", permission_change: "Đổi quyền", policy_change: "Đổi chính sách",
-  external_message: "Gửi tin ra ngoài", purchase: "Mua hàng", refund: "Hoàn tiền",
+  payment: "Thanh toán", money_transfer: "Chuyển tiền", refund: "Hoàn tiền", contract_sign: "Ký hợp đồng", data_delete: "Xóa dữ liệu",
+  permission_change: "Đổi quyền", sensitive_data_export: "Xuất dữ liệu nhạy cảm", policy_change: "Đổi chính sách",
+  commitment_beyond_authority: "Cam kết vượt thẩm quyền", irreversible: "Hành động không hoàn tác được",
 };

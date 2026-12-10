@@ -1,0 +1,130 @@
+{
+  "kind": "department",
+  "schemaVersion": 1,
+  "id": "vn.hospitality.reference",
+  "version": "0.1.0",
+  "name": "Khách sạn (bộ phận tham chiếu)",
+  "publisher": "WorkforceOS",
+  "license": "Apache-2.0 AND MIT",
+  "employees": [
+    {
+      "package": "vn.hospitality.receptionist",
+      "version": "0.1.0",
+      "seat": "Lễ tân"
+    },
+    {
+      "package": "vn.hospitality.guest-relations",
+      "version": "0.1.0",
+      "seat": "Quan hệ khách hàng"
+    },
+    {
+      "package": "vn.hospitality.operations-coordinator",
+      "version": "0.1.0",
+      "seat": "Điều phối vận hành"
+    },
+    {
+      "package": "vn.hospitality.finance-assistant",
+      "version": "0.1.0",
+      "seat": "Trợ lý tài chính"
+    },
+    {
+      "package": "vn.hospitality.hotel-manager",
+      "version": "0.1.0",
+      "seat": "Quản lý khách sạn"
+    }
+  ],
+  "structure": [
+    {
+      "seat": "Lễ tân",
+      "title": "Lễ tân (Receptionist)",
+      "reportsTo": "Quản lý khách sạn"
+    },
+    {
+      "seat": "Quan hệ khách hàng",
+      "title": "Quan hệ khách hàng (Guest Relations)",
+      "reportsTo": "Quản lý khách sạn"
+    },
+    {
+      "seat": "Điều phối vận hành",
+      "title": "Điều phối vận hành (Operations Coordinator)",
+      "reportsTo": "Quản lý khách sạn"
+    },
+    {
+      "seat": "Trợ lý tài chính",
+      "title": "Trợ lý tài chính (Finance Assistant)",
+      "reportsTo": "Quản lý khách sạn"
+    },
+    {
+      "seat": "Quản lý khách sạn",
+      "title": "Trợ lý quản lý khách sạn (Hotel Manager assistant)",
+      "reportsTo": null
+    }
+  ],
+  "handoffs": [
+    {
+      "from": "Lễ tân",
+      "to": "Quan hệ khách hàng",
+      "when": "Khiếu nại chưa giải quyết được tại quầy"
+    },
+    {
+      "from": "Lễ tân",
+      "to": "Trợ lý tài chính",
+      "when": "Yêu cầu hoàn tiền cần kiểm tra điều kiện"
+    },
+    {
+      "from": "Điều phối vận hành",
+      "to": "Quản lý khách sạn",
+      "when": "Sự cố mức 1–2"
+    },
+    {
+      "from": "Trợ lý tài chính",
+      "to": "Quản lý khách sạn",
+      "when": "Khoản chi vượt hạn mức"
+    },
+    {
+      "from": "Quan hệ khách hàng",
+      "to": "Quản lý khách sạn",
+      "when": "Đề xuất bồi thường vượt thẩm quyền"
+    }
+  ],
+  "sharedKnowledge": [
+    {
+      "key": "Nguồn tài liệu vận hành",
+      "content": "Quy trình và chính sách của bộ phận lấy từ VietNam-Business-Builder (MIT, MODORO). Nội dung tham chiếu pháp luật phải được đối chiếu với văn bản hiện hành trước khi áp dụng."
+    }
+  ],
+  "provenance": [
+    {
+      "repo": "https://github.com/modoro-digital/VietNam-Business-Builder",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 MODORO Technology Corporation — Quốc MODORO",
+      "commit": "a852bd9",
+      "paths": [
+        "skills/bb-customer/references/sop-onboard-khach-hang.md",
+        "skills/bb-customer/references/sop-xu-ly-khieu-nai.md",
+        "skills/bb-customer/references/sop-thu-thap-review.md",
+        "skills/bb-customer/references/man-customer-experience-standards.md",
+        "skills/bb-customer/references/pol-hoan-tien-bao-hanh.md",
+        "skills/bb-customer/references/sop-cham-soc-sau-ban.md",
+        "skills/bb-customer/references/frm-khao-sat-nps-csat.md",
+        "skills/bb-customer/references/sop-phan-loai-kh.md",
+        "skills/bb-customer/references/man-loyalty-retention.md",
+        "skills/bb-operations/references/checklist-van-hanh-hang-ngay.md",
+        "skills/bb-operations/references/sop-xu-ly-su-co.md",
+        "skills/bb-operations/references/sop-quan-ly-kho.md",
+        "skills/bb-operations/references/sop-dat-hang.md",
+        "skills/bb-operations/references/danh-sach-ncc-da-duyet.md",
+        "skills/bb-finance/references/sop-doi-soat-cong-no.md",
+        "skills/bb-finance/references/sop-ke-toan-thang.md",
+        "skills/bb-finance/references/sop-thu-chi.md",
+        "skills/bb-finance/references/chinh-sach-tai-chinh.md",
+        "skills/bb-finance/references/quy-che-chi-tieu-noi-bo.md",
+        "skills/bb-reporting/references/frm-bao-cao-quan-tri-hang-thang.md",
+        "skills/bb-reporting/references/man-tu-dien-kpi.md",
+        "skills/bb-people/references/kpi-ca-nhan-template.md",
+        "skills/bb-governance/references/ma-tran-phan-quyen-raci.md"
+      ]
+    }
+  ],
+  "integrity": "sha256:542105ad18b7588b0186c8cb9497fc318b82552e662a2a20a53b2630855f50fa"
+}

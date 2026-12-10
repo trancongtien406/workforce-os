@@ -160,3 +160,12 @@ in docs/, and changes the upstream files listed in docs/UPSTREAM-AUDIT.md.
 WorkforceOS is not affiliated with or endorsed by the OpenMausBot project;
 "OpenMausBot" and "MausBot" are names of that project. Nothing under
 enterprise/ is used by WorkforceOS.
+
+WorkforceOS includes material from VietNam-Business-Builder
+(https://github.com/modoro-digital/VietNam-Business-Builder, commit a852bd9),
+Copyright (c) 2026 MODORO Technology Corporation — Quốc MODORO, used under the
+MIT License: an unmodified subset vendored as a test fixture in
+server/workforce/importers/fixtures/vbb/ (with its LICENSE), and structured
+content derived from it in shared/workforce/catalog/hospitality/ (each asset
+names its source file). Content citing Vietnamese law is flagged as needing
+legal verification.
