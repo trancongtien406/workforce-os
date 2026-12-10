@@ -1,3 +1,4 @@
+import { Select } from "@/components/Select";
 import { useState } from "react";
 import type { ApprovalView, EmployeeView, TaskPriority, TaskState, TaskView } from "../../shared/workforce/types";
 import { TASK_PRIORITIES, TERMINAL_TASK_STATES } from "../../shared/workforce/types";
@@ -37,15 +38,15 @@ export function TaskCenter({ tasks, employees, approvals, onTransition, onDecide
           <input value={title} maxLength={300} onChange={(event) => setTitle(event.target.value)} className="ui-input rounded-lg px-3 py-2 text-[14px] text-ink" placeholder="Trả lời khách hỏi phòng trống ngày 20/12" />
         </label>
         <label className="flex flex-col gap-1 text-[12px] text-ink-secondary">{VI.assignTo}
-          <select value={employeeId} onChange={(event) => setEmployeeId(event.target.value)} className="ui-input rounded-lg px-2 py-2 text-[13px] text-ink">
+          <Select value={employeeId} onChange={(event) => setEmployeeId(event.target.value)}>
             <option value="">{VI.unassigned}</option>
             {employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}
-          </select>
+          </Select>
         </label>
         <label className="flex flex-col gap-1 text-[12px] text-ink-secondary">{VI.priority}
-          <select value={priority} onChange={(event) => setPriority(event.target.value as TaskPriority)} className="ui-input rounded-lg px-2 py-2 text-[13px] text-ink">
+          <Select value={priority} onChange={(event) => setPriority(event.target.value as TaskPriority)}>
             {TASK_PRIORITIES.map((value) => <option key={value} value={value}>{PRIORITY_VI[value]}</option>)}
-          </select>
+          </Select>
         </label>
         <button type="submit" disabled={!title.trim()} className="ui-button ui-button-sm ui-button-primary rounded-full px-3">{VI.newTask}</button>
       </form>

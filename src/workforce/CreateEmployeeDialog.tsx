@@ -64,7 +64,7 @@ export function CreateEmployeeDialog({ onCreate, onClose }: { onCreate: (input: 
   };
   return (
     <div role="dialog" aria-modal="true" aria-label={VI.createEmployee} className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
-      <div className="w-full max-w-lg rounded-2xl border border-hairline/50 bg-surface p-5 shadow-xl">
+      <div className="w-full max-w-lg rounded-2xl border border-hairline/50 bg-panel p-5 shadow-xl">
         <h2 className="mb-4 text-[16px] font-semibold text-ink">{VI.createEmployee}</h2>
         <CreateEmployeeForm template={template} name={name} title={title} error={error} busy={busy} onTemplate={setTemplate} onName={setName} onTitle={setTitle} onSubmit={() => void submit()} onCancel={onClose} />
       </div>
