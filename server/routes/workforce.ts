@@ -6,7 +6,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { CreateEmployeeInput, EmployeeState, TaskState } from "../../shared/workforce/types.ts";
 import { EMPLOYEE_STATES, TASK_STATES } from "../../shared/workforce/types.ts";
-import { decideApproval, expireApprovals, listApprovals, requestApproval } from "../workforce/approvals.ts";
+import { decideApproval, getApproval, expireApprovals, listApprovals, requestApproval } from "../workforce/approvals.ts";
 import { auditTrail, verifyAuditChain } from "../workforce/audit.ts";
 import { createLog, SYSTEM_CLOCK, WorkforceError, type Actor, type Ctx } from "../workforce/core.ts";
 import { openWorkforceDb } from "../workforce/db.ts";
@@ -22,6 +22,7 @@ import { PASS, type RouteContext, type RouteHandler } from "./pass.ts";
 import { CommsHost, handleComms, syncApprovalDrafts } from "./workforce-comms.ts";
 import { ChatBridge, type BridgeStore } from "../workforce/chat-bridge.ts";
 import { chooseEngine, engineViews, type DetectedEngine } from "../workforce/engines.ts";
+import { learnFromCorrection, workflowSuggestions } from "../workforce/learning.ts";
 import type { EngineLimit } from "../../shared/limit-reset.ts";
 import { answerMcp, employeeForToken, WORKFORCE_MCP_PATH, type ComputerLease, type McpServerHost, type ToolDeps } from "../workforce/agent-tools.ts";
 import { checkEmployeeInput } from "../workforce/employees.ts";
@@ -80,7 +81,12 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
       // A message draft waits on an approval like any other: deciding it from the chat card releases the send.
       bridge.onApprovalDecided = (approvalId, approved) => {
         syncApprovalDrafts(ctx!, orgId, approvalId);
-        if (!approved) return;
+        if (!approved) {
+          // Learning engine: a decline with a reason becomes the employee's lesson (learning.ts).
+          const decided = getApproval(ctx!, orgId, approvalId);
+          if (decided.employeeId) try { learnFromCorrection(ctx!, orgId, { kind: "user", id: decided.decidedBy ?? ownerId }, { employeeId: decided.employeeId, approvalId, action: decided.action, status: decided.status, note: decided.reason, summary: decided.summary }); } catch (error) { ctx!.log.write({ at: ctx!.clock.now(), level: "warn", event: "workforce.learn_failed", error: (error as Error).message }); }
+          return;
+        }
         for (const draft of listCommDrafts(ctx!, orgId)) {
           if (draft.approvalId !== approvalId || getDraft(ctx!, orgId, draft.id).status !== "approved") continue;
           const connectionId = (ctx!.db.sql.prepare("SELECT connection_id FROM comm_conversations WHERE id = ? AND org_id = ?").get(draft.conversationId, orgId) as { connection_id: string } | undefined)?.connection_id;
@@ -112,6 +118,7 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
       sweepTimeouts(c, orgId);
       return json(res, 200, { org: getOrganization(c, orgId), employees: listEmployees(c, orgId), tasks: listTasks(c, orgId, { limit: 200 }), approvals: listApprovals(c, orgId, "pending"), metrics: computeMetrics(c, orgId) });
     }
+    if (head === "learning" && !id && method === "GET") return json(res, 200, { suggestions: workflowSuggestions(c, orgId) });
     if (head === "engines" && !id && method === "GET") {
       // L3/L4 routing: every detected engine with its usage (tokens "unknown" unless reported), and per employee the
       // engine each LLM level would take now.
