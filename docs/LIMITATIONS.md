@@ -274,3 +274,35 @@ With no reading it is "unknown" and nothing happens. This has not fired live.
 - Instructions expire after 24 h unless copied into a task checkpoint.
 - The pinned block reaches the model only when a session starts.
 - The employee may still blend sources in prose, as the goal line above shows.
+
+## Zalo call (clip test) — BlackHole playback and in-app section: Live Tested (Mac, Dec 10); caller recording, in-app buttons, in-app mic recording, watch/auto-answer: Not yet live tested (Requires a real call); DeepSeek AI mode: Requires Credentials
+Owner (pt29u): "ở đây ko cần gì tạo key nữa, tôi nghĩ chỉ cần bạn ghi âm lại 1 đoạn âm thanh gì đó rồi phát cũng được mà nhỉ". The test plays a pre-recorded clip into a Zalo PC call and records the other side. There is no key field anywhere in the app. Code: `voice/zalo-call/` (Swift helpers `zalo-tap`, `zalo-ax`; Python `run.py`, `zalo_call/`), `server/routes/zalo-call.ts`, `src/components/workforce/ZaloCallTestCard.tsx` (bottom of Settings → Features).
+
+### How it works
+- **Clip.** Default `clips/mau-mac-dinh.wav` (11.5 s) is made with `say -v Linh` and says it is an AI assistant test and not a real person. Tiến can also record from his mic in the section or pick/upload an audio file; ffmpeg converts it to 16 kHz mono WAV.
+- **Play into the call.** The clip is played into BlackHole 2ch, which must be chosen as Zalo's microphone. Triggers: the "Phát vào cuộc gọi" button, or automatically when the Accessibility watcher (`zalo-ax`) sees a connected call. Incoming calls are answered only if the "Tự bấm nghe" checkbox is ticked.
+- **Record the other side.** The Core Audio process tap (`zalo-tap`) captures Zalo's output to `recordings/*.wav`, playable in the section. Zalo opens an audio process only during a call.
+- **Status and logs.** Chips: BlackHole, Accessibility, Zalo running, call state. The per-stage JSON-lines log (`play`, `record`, `tap`, `ax`, `blackhole`, `verify`; keys masked) is at `~/wfos-cua/zalo-call/logs/zalo-call-YYYYMMDD.log` and shown in the section.
+- **Storage.** All clips, recordings and logs stay under `~/wfos-cua/zalo-call/` on the Mac and are never committed. The server route is loopback-only and serves only plain-named WAVs in `clips/` and `recordings/`.
+
+### Status by part
+| Part | Status |
+|---|---|
+| BlackHole 2ch playback of the clip | **Live Tested.** Played into BlackHole's output while capturing BlackHole's input (loopback): correlation 0.996, lag 64 ms, level −18.2 vs −17.8 dBFS. Capture: `recordings/blackhole-loopback-20261210-224718.wav` |
+| Section "Cuộc gọi Zalo (thử nghiệm)" rendered in the packaged app | **Live Tested.** Hot-swapped Resources/server + Resources/ui (backup `~/wfos-cua/res-backup-2253`), relaunched with `OMB_DATA_DIR`. Chips: BlackHole installed, Accessibility granted, Zalo running, "Không có cuộc gọi"; default clip selected |
+| Default clip generated with `say -v Linh` | **Live Tested** (created on the Mac) |
+| Recording the other side via the tap | **Not yet live tested (Requires a real call).** Without a call, Core Audio knows no Zalo audio process, so the run reported "nothing recorded", as expected |
+| In-app buttons (play, stop, verify, clip default, upload) | **Not yet live tested.** The server commands behind them work from the command line |
+| Mic recording in the app | **Not yet live tested.** Depends on the app's media permission and the macOS microphone prompt |
+| Watch mode / auto-answer | **Not yet live tested (Requires a real call).** Heuristic detection of Zalo call windows |
+| Audio-capture permission for `zalo-tap` | Unknown until a call is recorded |
+| DeepSeek + Pipecat AI mode (`run.py dryrun` / `live`) | **Requires Credentials** (no key set). Kept in code as optional, hidden by default, no UI |
+
+### Pipeline dry run (AI mode, no key)
+- The dry run now ends cleanly (exit 0, ~27 s) instead of the earlier timeout (exit 124).
+- Silence is trimmed before Whisper, known hallucinated outro phrases are filtered, the no-speech cutoff is 0.4, and the model is preloaded.
+- Result: the transcript is the caller's sentence only, with no "subscribe kênh lalaschool" tail. STT took ~2.0 s after speech stop, down from 4.9 s.
+- The LLM step used the fixed "no-key" reply.
+
+### Tests
+- Server and UI helper unit tests: vitest (450 passed). Python unit tests: 7 passed on the Mac. Typecheck, oxlint and the layer check are clean.
