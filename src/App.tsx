@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { WorkforcePage } from "./workforce/WorkforcePage";
 import { ChevronLeft, Loader2, Menu } from "lucide-react";
 import { CLOUD_LINK_SETTINGS, openBot, StoreProvider } from "@/state/store";
 import { useStoreRef } from "@/state/store-ref";
@@ -516,6 +517,8 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         <PublishedAppsPage />
       ) : activeView === "announcements" ? (
         <AnnouncementsPage />
+      ) : activeView === "workforce" ? (
+        <WorkforcePage />
       ) : activeView === "team-files" && config?.team ? (
         <TeamFilesPage />
       ) : activeView === "routines" ? (
