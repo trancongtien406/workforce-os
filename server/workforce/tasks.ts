@@ -3,6 +3,7 @@ import { TASK_PRIORITIES, type CognitiveLevel, type TaskEventView, type TaskPrio
 import { audit } from "./audit.ts";
 import { json, parse } from "./db.ts";
 import { actorLabel, newId, WorkforceError, type Actor, type Ctx } from "./core.ts";
+import { requireRoleIfPerson } from "./org.ts";
 import { getApproval } from "./approvals.ts";
 import { checkTransition, isTerminal, STATE_POLICIES, stateDeadline, timeoutTarget } from "./task-machine.ts";
 import { scrubForStorage } from "./secrets.ts";
@@ -61,6 +62,7 @@ function notify(ctx: Ctx, task: TaskView, event: TaskEventView): void {
 
 /** Creates a task, or returns the existing one when the idempotency key was seen before in this organization. */
 export function createTask(ctx: Ctx, orgId: string, actor: Actor, raw: CreateTaskInput): { task: TaskView; duplicate: boolean } {
+  requireRoleIfPerson(ctx, orgId, actor, "operator");
   const parsed = createSchema.safeParse(raw);
   if (!parsed.success) throw new WorkforceError("invalid", parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; "));
   const input = parsed.data;
@@ -122,6 +124,7 @@ export interface TransitionOptions { approvalId?: string; patch?: { level?: Cogn
 /** Moves a task, checking the state machine and its guards, and writes the row and its event in one transaction. An optimistic
  * version check refuses a transition computed from a stale read. */
 export function transitionTask(ctx: Ctx, orgId: string, id: string, to: TaskState, actor: Actor, reason: string, options: TransitionOptions = {}): TaskView {
+  requireRoleIfPerson(ctx, orgId, actor, "operator");
   const { task, event } = ctx.db.tx(() => {
     const row = ctx.db.sql.prepare("SELECT * FROM tasks WHERE id = ? AND org_id = ?").get(id, orgId) as Row | undefined;
     if (!row) throw new WorkforceError("not_found", "task not found");

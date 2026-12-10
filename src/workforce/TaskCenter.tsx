@@ -20,10 +20,11 @@ export function taskActions(task: TaskView): Array<{ label: string; to: TaskStat
   return actions;
 }
 
-export function TaskCenter({ tasks, employees, approvals, onTransition, onDecide, onCreate }: {
+export function TaskCenter({ tasks, employees, approvals, onTransition, onDecide, onCreate, onOpen }: {
   tasks: TaskView[]; employees: EmployeeView[]; approvals: ApprovalView[];
   onTransition: (task: TaskView, to: TaskState) => void; onDecide: (approval: ApprovalView, approve: boolean) => void;
   onCreate: (input: { title: string; employeeId?: string; priority: TaskPriority }) => void;
+  onOpen?: (task: TaskView) => void;
 }) {
   const [title, setTitle] = useState("");
   const [employeeId, setEmployeeId] = useState("");
@@ -71,7 +72,7 @@ export function TaskCenter({ tasks, employees, approvals, onTransition, onDecide
                 <li key={task.id} data-task={task.id} data-task-state={task.state} className="flex items-center gap-3 px-3 py-2.5">
                   <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${task.priority === "urgent" || task.priority === "high" ? "bg-danger/15 text-danger" : "bg-ink/[0.06] text-ink-secondary"}`}>{PRIORITY_VI[task.priority]}</span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] text-ink">{task.title}</p>
+                    <button type="button" data-open-task={task.id} onClick={() => onOpen?.(task)} className="block max-w-full truncate text-start text-[13px] text-ink hover:underline">{task.title}</button>
                     <p className="truncate text-[11px] text-ink-secondary">{TASK_STATE_VI[task.state]} · {task.employeeId ? names.get(task.employeeId) ?? task.employeeId : VI.unassigned}</p>
                   </div>
                   {taskActions(task).map((action) => <button key={action.to} type="button" onClick={() => onTransition(task, action.to)} className="ui-button ui-button-sm rounded-full px-2.5 text-[12px]">{action.label}</button>)}

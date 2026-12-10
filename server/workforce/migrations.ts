@@ -278,6 +278,27 @@ CREATE TABLE trace_spans (
 CREATE INDEX trace_spans_trace ON trace_spans(org_id, trace_id);
 `,
   },
+  {
+    version: 2,
+    name: "identities",
+    sql: `
+CREATE TABLE user_identities (
+  org_id TEXT NOT NULL REFERENCES organizations(id),
+  identity TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (org_id, identity)
+);
+CREATE TABLE email_seen (
+  org_id TEXT NOT NULL REFERENCES organizations(id),
+  mailbox TEXT NOT NULL,
+  uid_validity INTEGER NOT NULL,
+  last_uid INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (org_id, mailbox)
+);
+`,
+  },
 ];
 
 export const ENTITY_TABLES = [

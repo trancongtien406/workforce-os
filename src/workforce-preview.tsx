@@ -13,6 +13,6 @@ applySkinChoice(SKIN_IDS.includes(skin as SkinId) ? (skin as SkinId) : "daylight
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <div className="flex h-dvh flex-col bg-surface text-ink"><WorkforcePage initialTab={params.get("tab") === "tasks" ? "tasks" : "employees"} /></div>
+    <div className="flex h-dvh flex-col bg-surface text-ink"><WorkforcePage initialTab={params.get("tab") === "tasks" ? "tasks" : "employees"} {...(params.get("task") ? { initialTask: params.get("task")! } : {})} /></div>
   </StrictMode>,
 );

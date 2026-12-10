@@ -6,6 +6,8 @@ import { CreateEmployeeDialog } from "./CreateEmployeeDialog";
 import { EmployeeDirectory } from "./EmployeeDirectory";
 import { VI } from "./strings";
 import { TaskCenter } from "./TaskCenter";
+import { TaskDetail } from "./TaskDetail";
+import type { TaskEventView, TaskView } from "../../shared/workforce/types";
 
 const POLL_MS = 5000;
 
@@ -26,15 +28,18 @@ export function MetricsStrip({ metrics }: { metrics: MetricsView }) {
   );
 }
 
-export function WorkforceView({ data, tab, onTab, onCreateOpen, actions }: {
+export const ROLE_VI: Record<string, string> = { owner: "Chủ sở hữu", admin: "Quản trị", manager: "Quản lý", operator: "Vận hành", viewer: "Chỉ xem" };
+
+export function WorkforceView({ data, tab, onTab, onCreateOpen, actions, me, detail, onOpenTask, onCloseTask }: {
   data: Overview; tab: "employees" | "tasks"; onTab: (tab: "employees" | "tasks") => void; onCreateOpen: () => void;
+  me?: { name: string; role: string } | null; detail?: { task: TaskView; events: TaskEventView[] } | null; onOpenTask?: (task: TaskView) => void; onCloseTask?: () => void;
   actions: { state: Parameters<typeof EmployeeDirectory>[0]["onState"]; transition: Parameters<typeof TaskCenter>[0]["onTransition"]; decide: Parameters<typeof TaskCenter>[0]["onDecide"]; create: Parameters<typeof TaskCenter>[0]["onCreate"]; kill: (on: boolean) => void };
 }) {
   return (
     <div data-workforce-page="" className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-6 py-6">
       <header className="flex flex-wrap items-center gap-3">
         <span className="flex size-10 items-center justify-center rounded-2xl bg-accent/10 text-accent"><UsersRound size={18} aria-hidden="true" /></span>
-        <div className="min-w-0 flex-1"><h1 className="text-[18px] font-semibold text-ink">{VI.title} · {data.org.name}</h1><p className="text-[13px] text-ink-secondary">{VI.subtitle}</p></div>
+        <div className="min-w-0 flex-1"><h1 className="text-[18px] font-semibold text-ink">{VI.title} · {data.org.name}</h1><p className="text-[13px] text-ink-secondary">{VI.subtitle}{me ? ` · Bạn: ${me.name} (${ROLE_VI[me.role] ?? me.role})` : ""}</p></div>
         <button type="button" onClick={() => actions.kill(!data.org.killSwitch)} className="ui-button ui-button-sm flex items-center gap-1.5 rounded-full px-3 text-[12px] text-danger"><OctagonX size={14} aria-hidden="true" />{data.org.killSwitch ? VI.killSwitchOff : VI.killSwitchOn}</button>
         <button type="button" onClick={onCreateOpen} className="ui-button ui-button-sm ui-button-primary flex items-center gap-1.5 rounded-full px-3 text-[12px]"><Plus size={14} aria-hidden="true" />{VI.createEmployee}</button>
       </header>
@@ -49,16 +54,25 @@ export function WorkforceView({ data, tab, onTab, onCreateOpen, actions }: {
       </div>
       {tab === "employees"
         ? <EmployeeDirectory employees={data.employees} tasks={data.tasks} onState={actions.state} />
-        : <TaskCenter tasks={data.tasks} employees={data.employees} approvals={data.approvals} onTransition={actions.transition} onDecide={actions.decide} onCreate={actions.create} />}
+        : (
+          <div className={detail ? "grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]" : ""}>
+            <TaskCenter tasks={data.tasks} employees={data.employees} approvals={data.approvals} onTransition={actions.transition} onDecide={actions.decide} onCreate={actions.create} {...(onOpenTask ? { onOpen: onOpenTask } : {})} />
+            {detail && <TaskDetail task={detail.task} events={detail.events} employeeName={data.employees.find((employee) => employee.id === detail.task.employeeId)?.name ?? null} onClose={() => onCloseTask?.()} />}
+          </div>
+        )}
     </div>
   );
 }
 
-export function WorkforcePage({ initialTab = "employees" }: { initialTab?: "employees" | "tasks" } = {}) {
+export function WorkforcePage({ initialTab = "employees", initialTask }: { initialTab?: "employees" | "tasks"; initialTask?: string } = {}) {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"employees" | "tasks">(initialTab);
   const [creating, setCreating] = useState(false);
+  const [me, setMe] = useState<{ name: string; role: string } | null>(null);
+  const [openTask, setOpenTask] = useState<string | null>(initialTask ?? null);
+  const [detail, setDetail] = useState<{ task: TaskView; events: TaskEventView[] } | null>(null);
+  useEffect(() => { void workforceApi.me().then((result) => setMe(result.user), () => setMe(null)); }, []);
   const load = useCallback(async () => {
     try {
       setData(await workforceApi.overview());
@@ -67,6 +81,10 @@ export function WorkforcePage({ initialTab = "employees" }: { initialTab?: "empl
       setError((failure as Error).message);
     }
   }, []);
+  useEffect(() => {
+    if (!openTask) { setDetail(null); return; }
+    void workforceApi.task(openTask).then(setDetail, (failure: Error) => setError(failure.message));
+  }, [openTask, data]);
   useEffect(() => {
     void load();
     const timer = setInterval(() => { if (document.visibilityState === "visible") void load(); }, POLL_MS);
@@ -81,7 +99,7 @@ export function WorkforcePage({ initialTab = "employees" }: { initialTab?: "empl
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       {error && <p role="alert" className="mx-auto mt-4 max-w-5xl rounded-xl bg-danger/10 px-3 py-2 text-[13px] text-danger">{error}</p>}
-      <WorkforceView data={data} tab={tab} onTab={setTab} onCreateOpen={() => setCreating(true)} actions={{
+      <WorkforceView data={data} tab={tab} onTab={setTab} onCreateOpen={() => setCreating(true)} me={me} detail={detail} onOpenTask={(task) => setOpenTask(task.id)} onCloseTask={() => setOpenTask(null)} actions={{
         state: (employee, to) => run(workforceApi.setEmployeeState(employee.id, to)),
         transition: (task, to) => run(workforceApi.transitionTask(task, to)),
         decide: (approval, approve) => run(workforceApi.decideApproval(approval.id, approve)),

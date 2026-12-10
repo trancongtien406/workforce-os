@@ -61,3 +61,8 @@ export function setKillSwitch(ctx: Ctx, orgId: string, actor: Actor, on: boolean
   ctx.db.sql.prepare("UPDATE organizations SET kill_switch = ?, updated_at = ? WHERE id = ?").run(on ? 1 : 0, ctx.clock.now(), orgId);
   audit(ctx, orgId, actor, on ? "org.kill_switch.on" : "org.kill_switch.off", orgId);
 }
+
+/** People need at least `min` to act; employees and the system are governed elsewhere (policy engine, state machines). */
+export function requireRoleIfPerson(ctx: Ctx, orgId: string, actor: Actor, min: UserRole): void {
+  if (actor.kind === "user") requireUser(ctx, orgId, actor, min);
+}

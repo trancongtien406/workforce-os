@@ -15,7 +15,12 @@ beforeAll(async () => {
   const host = createWorkforceRoutes({ dataDir: dir });
   server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
-    void host.routes({ req, res, url, path: url.pathname, method: req.method ?? "GET", auth: { kind: "loopback", scopes: [] } as unknown as RequestAuth, json, readBody }).then((out) => {
+    // Tests pick the caller with x-test-session (an app session email) and x-test-admin; no header = the local owner.
+    const email = req.headers["x-test-session"];
+    const auth = (typeof email === "string"
+      ? { kind: "session", via: "cookie", session: { id: `ses_${email}`, email }, scopes: req.headers["x-test-admin"] === "1" ? ["admin"] : [] }
+      : { kind: "loopback", scopes: [] }) as unknown as RequestAuth;
+    void host.routes({ req, res, url, path: url.pathname, method: req.method ?? "GET", auth, json, readBody }).then((out) => {
       if (typeof out === "symbol") json(res, 404, { error: "pass" });
     });
   });
@@ -25,8 +30,9 @@ beforeAll(async () => {
 });
 afterAll(() => { server.close(); rmSync(dir, { recursive: true, force: true }); });
 
-const call = async (path: string, init: { method?: string; body?: unknown } = {}) => {
-  const response = await fetch(`${base}${path}`, { method: init.method ?? "GET", headers: { "content-type": "application/json" }, ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }) });
+const call = async (path: string, init: { method?: string; body?: unknown; as?: string; admin?: boolean } = {}) => {
+  const headers: Record<string, string> = { "content-type": "application/json", ...(init.as ? { "x-test-session": init.as } : {}), ...(init.admin ? { "x-test-admin": "1" } : {}) };
+  const response = await fetch(`${base}${path}`, { method: init.method ?? "GET", headers, ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }) });
   return { status: response.status, body: await response.json() as Record<string, any> };
 };
 
@@ -57,6 +63,26 @@ describe("/api/workforce", () => {
     const audit = await call("/audit");
     expect(audit.body.verify.ok).toBe(true);
     expect((await call("/nope")).status).toBe(404);
+  });
+  it("maps app sessions to WorkforceOS roles and enforces them", async () => {
+    expect((await call("/me")).body.user.role).toBe("owner");
+    const admin = await call("/me", { as: "an@hotel.vn", admin: true });
+    expect(admin.body).toMatchObject({ user: { role: "admin" }, identity: "session:an@hotel.vn" });
+    expect((await call("/me", { as: "binh@hotel.vn" })).body.user.role).toBe("viewer");
+    expect((await call("/tasks", { method: "POST", body: { title: "x" }, as: "binh@hotel.vn" })).status).toBe(403);
+    expect((await call("/employees", { method: "POST", body: { name: "Mai", roleTemplate: "sales" }, as: "binh@hotel.vn" })).status).toBe(403);
+    expect((await call("/members", { method: "POST", body: { identity: "session:binh@hotel.vn", name: "Bình", role: "operator" }, as: "an@hotel.vn", admin: true })).status).toBe(200);
+    expect((await call("/tasks", { method: "POST", body: { title: "Dọn phòng 305" }, as: "binh@hotel.vn" })).status).toBe(201);
+    expect((await call("/employees", { method: "POST", body: { name: "Mai", roleTemplate: "sales" }, as: "binh@hotel.vn" })).status).toBe(403);
+    // An app admin linked as operator is only an operator inside WorkforceOS; nobody changes their own role.
+    expect((await call("/members", { method: "POST", body: { identity: "session:an@hotel.vn", name: "An", role: "operator" } })).status).toBe(200);
+    expect((await call("/me", { as: "an@hotel.vn", admin: true })).body.user.role).toBe("operator");
+    expect((await call("/members", { method: "POST", body: { identity: "session:an@hotel.vn", name: "An", role: "owner" }, as: "an@hotel.vn", admin: true })).status).toBe(403);
+    expect((await call("/members", { method: "POST", body: { identity: "session:binh@hotel.vn", name: "Bình", role: "owner" } })).status).toBe(200);
+    const members = (await call("/members")).body.members as Array<{ identity: string | null; role: string }>;
+    expect(members.find((m) => m.identity === "session:binh@hotel.vn")?.role).toBe("owner");
+    const audit = (await call("/audit")).body.events as Array<{ action: string }>;
+    expect(audit.map((e) => e.action)).toEqual(expect.arrayContaining(["user.first_sign_in", "user.role"]));
   });
   it("reopens the same organization after a restart", async () => {
     const again = createWorkforceRoutes({ dataDir: dir });

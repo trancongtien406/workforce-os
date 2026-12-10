@@ -1,6 +1,6 @@
 // Calls to the WorkforceOS server API (/api/workforce). Errors carry the server's own message.
 import { serverFetch } from "@/lib/relay-server";
-import type { ApprovalView, CreateEmployeeInput, EmployeeState, EmployeeView, MetricsView, TaskPriority, TaskState, TaskView } from "../../shared/workforce/types";
+import type { TaskEventView, ApprovalView, CreateEmployeeInput, EmployeeState, EmployeeView, MetricsView, TaskPriority, TaskState, TaskView } from "../../shared/workforce/types";
 
 export interface Overview { org: { id: string; name: string; killSwitch: boolean }; employees: EmployeeView[]; tasks: TaskView[]; approvals: ApprovalView[]; metrics: MetricsView }
 
@@ -13,6 +13,8 @@ async function call<T>(path: string, init?: { method: string; body?: unknown }):
 
 export const workforceApi = {
   overview: () => call<Overview>(""),
+  me: () => call<{ user: { id: string; name: string; role: string } | null; identity: string }>("/me"),
+  task: (id: string) => call<{ task: TaskView; events: TaskEventView[] }>(`/tasks/${encodeURIComponent(id)}`),
   createEmployee: (input: CreateEmployeeInput) => call<{ employee: EmployeeView }>("/employees", { method: "POST", body: input }),
   setEmployeeState: (id: string, state: EmployeeState) => call<{ employee: EmployeeView }>(`/employees/${encodeURIComponent(id)}/state`, { method: "POST", body: { state } }),
   createTask: (input: { title: string; employeeId?: string; priority: TaskPriority }) => call<{ task: TaskView }>("/tasks", { method: "POST", body: input }),

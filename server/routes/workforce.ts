@@ -1,6 +1,7 @@
-// WorkforceOS HTTP API under /api/workforce. Unlisted in request-auth.ts, so every path needs the "admin" scope: only
-// the app's owner session (or loopback) reaches it, and it acts as the organization's owner user. Per-user sign-in for
-// the WorkforceOS roles (viewer..owner) is not wired yet; see docs/LIMITATIONS.md.
+// WorkforceOS HTTP API under /api/workforce. Unlisted in request-auth.ts, so the app requires its "admin" scope before a
+// request gets here. Each request then acts as a specific WorkforceOS user (identity.ts): the person at this computer is
+// the owner; a signed-in session maps to the user linked to its email, whose WorkforceOS role (viewer..owner) the
+// engines enforce.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { CreateEmployeeInput, EmployeeState, TaskState } from "../../shared/workforce/types.ts";
@@ -14,6 +15,9 @@ import { computeMetrics } from "../workforce/metrics.ts";
 import { createOrganization, getOrganization, listOrganizations, setKillSwitch } from "../workforce/org.ts";
 import { createTask, getTask, listTasks, sweepTimeouts, taskEvents, transitionTask } from "../workforce/tasks.ts";
 import { listWorkflows, workflowStats } from "../workforce/workflow/registry.ts";
+import { identityKey, listMembers, resolveActor, setMemberRole, type AppIdentity } from "../workforce/identity.ts";
+import { getUser, USER_ROLES, type UserRole } from "../workforce/org.ts";
+import type { RequestAuth } from "../request-auth.ts";
 import { PASS, type RouteContext, type RouteHandler } from "./pass.ts";
 
 export const WORKFORCE_PREFIX = "/api/workforce";
@@ -48,10 +52,16 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
     }
   };
   const actor = (): Actor => ({ kind: "user", id: ownerId });
+  const identityOf = (auth: RequestAuth): AppIdentity => auth.kind === "loopback"
+    ? { kind: "local" }
+    : { kind: "session", key: auth.session.email ?? auth.session.id, name: auth.session.email ?? "Người dùng", appAdmin: auth.scopes.includes("admin") };
 
-  const handle = async ({ req, res, path, method, url, json, readBody }: RouteContext): Promise<void> => {
+  const handle = async ({ req, res, path, method, url, json, readBody, auth }: RouteContext): Promise<void> => {
     boot();
     const c = ctx!;
+    const identity = identityOf(auth);
+    const me = resolveActor(c, orgId, ownerId, identity);
+    const actor = (): Actor => me;
     const parts = path.slice(WORKFORCE_PREFIX.length).split("/").filter(Boolean).map(decodeURIComponent);
     const body = async () => (method === "GET" || method === "DELETE" ? {} : ((await readBody(req, 256_000)) ?? {})) as Record<string, unknown>;
     const [head, id, sub] = parts;
@@ -96,6 +106,15 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
         const input = await body();
         if (typeof input.approve !== "boolean") throw new WorkforceError("invalid", "approve must be true or false");
         return json(res, 200, { approval: decideApproval(c, orgId, id, actor(), input.approve, typeof input.reason === "string" ? input.reason : "") });
+      }
+    }
+    if (head === "me" && method === "GET") return json(res, 200, { user: getUser(c, orgId, me.id), identity: identityKey(identity) });
+    if (head === "members") {
+      if (method === "GET") return json(res, 200, { members: listMembers(c, orgId) });
+      if (method === "POST") {
+        const input = await body();
+        if (!USER_ROLES.includes(input.role as UserRole)) throw new WorkforceError("invalid", "unknown role");
+        return json(res, 200, { user: setMemberRole(c, orgId, me, String(input.identity ?? ""), String(input.name ?? input.identity ?? ""), input.role as UserRole) });
       }
     }
     if (head === "workflows" && method === "GET") return json(res, 200, { workflows: listWorkflows(c, orgId).map((wf) => ({ ...wf, stats: workflowStats(c, orgId, wf.id) })) });

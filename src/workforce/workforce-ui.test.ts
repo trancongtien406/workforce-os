@@ -16,15 +16,16 @@ const { CreateEmployeeForm } = await import("./CreateEmployeeDialog");
 const { TaskCenter, taskActions } = await import("./TaskCenter");
 const { MetricsStrip, WorkforceView } = await import("./WorkforcePage");
 const { EMPLOYEE_STATE_VI, TASK_STATE_VI } = await import("./strings");
+const { TaskDetail } = await import("./TaskDetail");
 
 const employee = (over: Partial<EmployeeView> = {}): EmployeeView => ({
   id: "emp_1", orgId: "org", name: "Lan", avatar: "", roleTemplate: "receptionist", roleTitle: "Lễ tân", roleDescription: "", responsibilities: ["Trả lời khách", "Kiểm tra phòng"], skills: [],
   departmentId: null, runtime: { engine: "", model: "" }, computerId: null, schedule: { timezone: "Asia/Saigon", days: [], start: "08:00", end: "17:00" } as never,
   scope: { allowedApps: [], allowedDomains: [], allowedFolders: [] }, autonomy: "approval_for_sensitive", approvalPolicy: { requireApprovalFor: [] }, state: "Idle", stateReason: null, createdAt: 0, updatedAt: 0, ...over,
 });
-const task = (over: Partial<TaskView> = {}): TaskView => ({ id: "task_1", orgId: "org", version: 1, title: "Báo giá phòng đôi", description: "", source: "human", priority: "normal", state: "QUEUED", employeeId: "emp_1", parentId: null, dependsOn: [], deadlineAt: null, ...over } as TaskView);
+const task = (over: Partial<TaskView> = {}): TaskView => ({ id: "task_1", orgId: "org", version: 1, title: "Báo giá phòng đôi", description: "", source: "human", priority: "normal", state: "QUEUED", employeeId: "emp_1", parentId: null, dependsOn: [], deadlineAt: null, evidence: [], attempts: 0, level: null, checkpoint: null, output: null, ...over } as TaskView);
 const metrics = (over: Partial<MetricsView> = {}): MetricsView => ({ tasksTotal: 2, tasksCompleted: 1, tasksFailed: 0, llmCalls: 0, tokensKnown: false, tokensPerSuccessfulTask: null, llmCallsPerTask: null, zeroLlmCompletionRate: null, workflowReuseRate: null, humanInterventionRate: null, ...over });
-const html = (type: Parameters<typeof createElement>[0], props: object) => renderToStaticMarkup(createElement(type as never, props as never));
+const html = <P extends object>(type: (props: P) => unknown, props: P) => renderToStaticMarkup(createElement(type as never, props as never));
 
 describe("WorkforceOS UI", () => {
   it("has a Vietnamese label for every employee and task state", () => {
@@ -53,7 +54,7 @@ describe("WorkforceOS UI", () => {
     expect(markup).toMatch(/type="submit" disabled=""/);
   });
   it("groups tasks and lists pending approvals", () => {
-    const markup = html(TaskCenter, { tasks: [task(), task({ id: "t2", state: "COMPLETED", title: "Xong" })], employees: [employee()], approvals: [{ id: "ap1", orgId: "org", taskId: "task_1", employeeId: "emp_1", action: "refund", summary: "Hoàn tiền 500.000đ", status: "pending", requestedAt: 0, decidedAt: null, decidedBy: null }], onTransition: () => {}, onDecide: () => {}, onCreate: () => {} });
+    const markup = html(TaskCenter, { tasks: [task(), task({ id: "t2", state: "COMPLETED", title: "Xong" })], employees: [employee()], approvals: [{ id: "ap1", orgId: "org", taskId: "task_1", employeeId: "emp_1", action: "refund", summary: "Hoàn tiền 500.000đ", status: "pending", requestedAt: 0, decidedAt: null, decidedBy: null, reason: null }], onTransition: () => {}, onDecide: () => {}, onCreate: () => {} });
     expect(markup).toContain("Đang chờ");
     expect(markup).toContain("Đã xong");
     expect(markup).toContain("Hoàn tiền 500.000đ · Lan");
@@ -75,5 +76,23 @@ describe("WorkforceOS UI", () => {
     const [path, init] = fetchMock.mock.calls[0]!;
     expect(path).toBe("/api/workforce/tasks/task_1/transition");
     expect(JSON.parse(String(init.body))).toMatchObject({ to: "PAUSED", expectedVersion: 7 });
+  });
+  it("shows a task's evidence and its timeline of who moved it and why", () => {
+    const at = Date.UTC(2026, 11, 10, 3, 0, 0);
+    const markup = html(TaskDetail, {
+      task: task({ state: "COMPLETED", evidence: [{ kind: "app_state", summary: "Trạng thái: Đã đặt phòng 203", at }], attempts: 1, level: "L1" } as Partial<TaskView>),
+      events: [
+        { seq: 1, at, from: null, to: "RECEIVED", reason: "created", actor: "user:usr_1" },
+        { seq: 2, at, from: "RECEIVED", to: "QUEUED", reason: "classified normal", actor: "system:attention" },
+        { seq: 3, at, from: "VALIDATING", to: "COMPLETED", reason: "evidence checked", actor: "employee:emp_1" },
+      ],
+      employeeName: "Lan", onClose: () => {},
+    });
+    expect(markup).toContain("Trạng thái ứng dụng:");
+    expect(markup).toContain("Đã đặt phòng 203");
+    expect(markup).toContain("Đã nhận → Trong hàng đợi");
+    expect(markup).toContain("Nhân viên AI");
+    expect(markup).toContain("10:00:00");
+    expect(html(TaskDetail, { task: task(), events: [], employeeName: null, onClose: () => {} })).toContain("Chưa có bằng chứng");
   });
 });

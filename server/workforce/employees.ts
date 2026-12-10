@@ -5,7 +5,7 @@ import { audit } from "./audit.ts";
 import { json, parse } from "./db.ts";
 import { newId, WorkforceError, type Actor, type Ctx } from "./core.ts";
 import { canEmployeeTransition } from "./employee-machine.ts";
-import { requireUser } from "./org.ts";
+import { requireRoleIfPerson, requireUser } from "./org.ts";
 import { normalizeDomainPattern, normalizeFolder } from "./scope.ts";
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -90,6 +90,7 @@ export function listEmployees(ctx: Ctx, orgId: string): EmployeeView[] {
 }
 
 export function setEmployeeState(ctx: Ctx, orgId: string, id: string, to: EmployeeState, actor: Actor, reason: string | null = null): EmployeeView {
+  requireRoleIfPerson(ctx, orgId, actor, "operator");
   return ctx.db.tx(() => {
     const current = getEmployee(ctx, orgId, id);
     if (current.state === to) return current;
