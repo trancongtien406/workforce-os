@@ -20,8 +20,9 @@
 - **Agent tools** (agent-tools.ts): the employee's own agent decides what is work and calls WorkforceOS tools over a
   stored URL MCP server owned by its bot. No text heuristic creates tasks. Limits:
   - **Live Tested (one run, Codex CLI 0.144.4 via ChatGPT login, gpt-5.6-luna, Dec 2026):** a real model turn called
-    create_task, update_task, attach_evidence, request_approval, list_my_tasks and fail_task. Not exercised live:
-    complete_task, recall_memory, store_memory, run_workflow. Other engines (Claude, Grok, ...) are untested. All tools are also
+    create_task, update_task, attach_evidence, request_approval, list_my_tasks, fail_task, and (second run)
+    store_memory, recall_memory and complete_task (task COMPLETED with evidence). Not exercised live: run_workflow,
+    check_approval, record_external_action. Other engines (Claude, Grok, ...) are untested. All tools are also
     Integration Tested with upstream's MCP client over HTTP;
   - `run_workflow` refuses with "Requires a computer session": no executor/computer is wired into the server host;
   - a bot whose tool scope blocks MCP servers keeps that block (the server is only added to explicit server lists);
@@ -41,7 +42,8 @@
   as the person who answered) -> it attached evidence and ended the task FAILED with the reason that no refund tool or
   workflow exists. The turn after approval is a message in the chat, so it counts as the person's message in usage and
   history. A task never reached COMPLETED live: WorkforceOS has no refund-executing tool, so FAILED was the honest outcome.
-  Declined approvals send a "TỪ CHỐI" message; that path is covered by tests only, not run live.
+  Declined: **Live Tested** too (refund card denied via `/respond` -> task CANCELLED by system:chat -> the employee got
+  the "TỪ CHỐI" message and answered that it stopped and refunded nothing).
 - **Recall** is keyword-based, not semantic.
 - Token estimates (chars/4) are used only for context budgeting and never reported as usage.
 
@@ -66,3 +68,20 @@ Isolated data dir, real server (`dev-server.ts`, port 8899) and vite; employee b
 no soul (the model never called the tools), new employees stayed Offline (tools refused work), `update_task` from QUEUED
 to WAITING_* was attempted (hint and description added), and an approved task never got a turn (resume message).
 Not verified live: Claude or other engines, declined approvals, complete_task, memory tools, run_workflow, Electron app.
+
+## Outside actions (posting, commenting, sending) and computer use
+- **Governance (Integration Tested):** `post_comment`, `post_public`, `send_message`, `send_email` and `reply_review`
+  always need a manager-level approval of that task. `record_external_action` is refused unless that approval is
+  approved, belongs to the task, was not used before, and the text sent is the approved text (whitespace aside).
+  `complete_task` is refused while such an approval is pending, or when one was approved but never recorded.
+  `check_approval` lets the agent confirm before acting. Limit: WorkforceOS cannot see or block the clicks themselves;
+  the computer tools are upstream's (CUA). The rule holds for what is recorded and for completion, and the employee's
+  instructions forbid typing or posting before approval, CAPTCHA bypass, anti-bot evasion and signing in for the person.
+- **Computer use on a Mac (Requires Hardware + a person):** upstream gives a server "This computer" only when it is
+  the child of a **packaged** OpenMausBot app; a dev Electron starts no server and `pnpm dev:server` gets no computer.
+  An unsigned local build (`release/mac-arm64/OpenMausBot.app`, bundle id `com.openmausbot.app`, ad-hoc signed)
+  starts its embedded cua-driver 0.63.3 only after macOS grants **Accessibility** and **Screen Recording** to
+  OpenMausBot. The packaged server also refuses bot creation over loopback, so the employee bot is made in the app's
+  New bot dialog. Not Live Tested yet: no CUA action, no Safari step, nothing posted.
+- **run_workflow** still refuses ("Requires a computer session"): no executor is wired to a CUA session. Not done.
+- Not done from the roadmap this run: L3/L4 runtime routing, learning engine, Messenger/Instagram/Threads skills.
