@@ -25,6 +25,9 @@ export function scrubForStorage(text: string): string {
   const labelled = upstream.replace(LABELLED, (_all, label: string, sep: string) => `${label}${sep}${SECRET_MASK}`);
   return labelled.replace(CARD, (match) => {
     const digits = match.replace(/[ -]/g, "");
+    // A millisecond timestamp (13 digits starting with 1, unseparated) is not a card: no scheme issues those, and masking
+    // one inside stored JSON (evidence `at`, event times) broke the JSON whenever the timestamp happened to pass Luhn.
+    if (/^1\d{12}$/.test(match)) return match;
     return digits.length >= 13 && digits.length <= 19 && luhn(digits) ? SECRET_MASK : match;
   });
 }

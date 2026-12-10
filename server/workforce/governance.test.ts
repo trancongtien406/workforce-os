@@ -121,6 +121,9 @@ describe("credentials and secrets", () => {
     expect(scrubForStorage("card 4111 1111 1111 1111 ok")).toBe("card [REDACTED] ok");
     expect(scrubForStorage("phòng 101 giá 1.200.000đ ngày 20/12")).toBe("phòng 101 giá 1.200.000đ ngày 20/12");
     expect(holdsSecret("sk-ant-api03-" + "a".repeat(40))).toBe(true);
+    // Millisecond timestamps that pass Luhn stay as they are (masking one inside stored JSON broke the JSON).
+    expect(scrubForStorage('{"at":1796881468302}')).toBe('{"at":1796881468302}');
+    expect(scrubForStorage("4222222222222")).toBe("[REDACTED]");
     expect(() => assertNoSecrets("password=hunter2", "memory")).toThrow();
   });
 });
