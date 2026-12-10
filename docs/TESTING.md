@@ -20,6 +20,8 @@ node --test electron/chrome-rail.node-test.mjs                                  
 | `server/routes/workforce.test.ts` | `/api/workforce` over a real HTTP server and SQLite file, incl. session→role RBAC | integration |
 | `server/workforce/importers/importers.test.ts` | VBB parsing/classification/legal flags on vendored fixtures, Hospitality package validation, department install, policy evaluations | unit |
 | `server/workforce/watchers/imap.test.ts` | IMAP watcher against a local fixture IMAP server (LOGIN, XOAUTH2, dedup, UIDVALIDITY reset, read-only) | integration (local fixture) |
+| `server/workforce/messaging/messaging.test.ts` | inbound→task, approval-by-default, verified send, policy rules, handoff, takeover, timezone | unit |
+| `server/workforce/messaging/zalo/zalo.test.ts` | Zalo skill and end-to-end flow in real headless Chrome against a local fixture page (skipped if no Chrome) | integration (local fixture) |
 | `src/workforce/workforce-ui.test.ts` | UI rendering (react-dom/server), legal state moves, API client | UI unit |
 
 Counts at the time of writing are in CHANGELOG.md and the PR description; rerun the commands for current numbers.

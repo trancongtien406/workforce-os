@@ -58,7 +58,8 @@ export async function pollChannel(ctx: Ctx, orgId: string, connectionId: string,
       signals.push({
         source: `${connection.channel}:${connectionId}`, kind: "message", key: `${conversation.id}:${fingerprint}`, summary: `${thread.name}: ${message.text.slice(0, 200)}`, at: stored.at,
         ...(/\b(gấp|khẩn|urgent|asap)\b/iu.test(message.text) ? { priorityHint: "high" as const } : {}),
-        payload: { conversationId: conversation.id, messageId: stored.id, untrusted: true, injectionSuspected: injection, handoff },
+        // thread = conversation: the Awareness Engine folds bursts within one conversation, never across customers.
+        payload: { thread: conversation.id, conversationId: conversation.id, messageId: stored.id, untrusted: true, injectionSuspected: injection, handoff },
       });
     }
   }

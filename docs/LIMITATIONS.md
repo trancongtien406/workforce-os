@@ -17,3 +17,14 @@
   no approval history and no package install screen.
 - **Recall** is keyword-based, not semantic.
 - Token estimates (chars/4) are used only for context budgeting and never reported as usage.
+
+## Messaging Intelligence
+- The Zalo skill is tested only against a local fixture page in real Chrome. It hasn't been run against chat.zalo.me,
+  and its selectors are uncalibrated. Live use Requires Credentials (the owner signs in themselves).
+- Channel adapters live in server memory. After a restart, a Zalo connection must be attached again. Nothing polls
+  channels automatically yet: `POST /comms/connections/:id/poll` or code calls `pollChannel`, and wiring
+  `channelWatcher` into a running Awareness loop is not done.
+- Email replies are `unsupported`; inbound email uses the IMAP watcher, which isn't wired to the Communication
+  Workspace yet.
+- No AI writes the drafts yet. Drafts come from a person or from code acting as the employee.
+- Policy reasons are shown in English inside the Vietnamese UI.

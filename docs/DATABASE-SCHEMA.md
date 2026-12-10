@@ -18,3 +18,8 @@ by package install), license_entitlements, evaluations, evaluation_results, kpis
 ## Migration v2
 `user_identities (org_id, identity, user_id)` maps app sign-ins to users. `email_seen (org_id, mailbox, uid_validity,
 last_uid)` is the IMAP watcher cursor.
+
+## Migration v3 (communication workspace)
+`comm_connections`, `comm_conversations` (unique per connection and external id), `comm_messages` (unique per
+conversation and fingerprint, which is the inbound dedup), `comm_drafts`, `comm_sends` (the rate-limit and duplicate
+ledger) and `comm_settings` (the messaging policy JSON per org). See MESSAGING-INTELLIGENCE.md.

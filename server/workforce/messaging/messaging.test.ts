@@ -129,6 +129,15 @@ describe("messaging intelligence", () => {
     expect((await dispatchDraft(ctx, org, emp, draft.id, channel)).draft.status).toBe("failed");
   });
 
+  it("messages from two customers in one poll become two tasks (bursts fold per conversation only)", async () => {
+    const { channel, inbound } = setup();
+    channel.receive("c1", "Chị Hoa", "Còn phòng không?", "m1");
+    channel.receive("c2", "Anh Tuấn", "Máy lạnh phòng 402 hỏng", "m2");
+    const routed = await inbound();
+    expect(routed.map((r) => r.reason)).toEqual(["new task", "new task"]);
+    expect(new Set(routed.map((r) => r.taskId)).size).toBe(2);
+  });
+
   it("working hours use the policy timezone", () => {
     const at = Date.UTC(2026, 11, 10, 15, 30); // 22:30 Thursday in Hà Nội
     expect(localClock(at, "Asia/Ho_Chi_Minh")).toEqual({ day: 4, minutes: 22 * 60 + 30 });

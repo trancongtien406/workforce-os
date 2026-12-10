@@ -11,6 +11,10 @@ import { createWorkforceRoutes } from "../server/routes/workforce.ts";
 import { requestApproval } from "../server/workforce/approvals.ts";
 import { createEmployee, setEmployeeState } from "../server/workforce/employees.ts";
 import { addEvidence, createTask, transitionTask } from "../server/workforce/tasks.ts";
+import { grantPermission } from "../server/workforce/governance.ts";
+import { createDraft, pollChannel, routeMessageSignals, submitDraft } from "../server/workforce/messaging/hub.ts";
+import type { SandboxChannel } from "../server/workforce/messaging/sandbox-channel.ts";
+import { addConnection, getConversation } from "../server/workforce/messaging/store.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "workforce-preview-"));
 const host = createWorkforceRoutes({ dataDir: dir, orgName: "Khách sạn Mẫu (sandbox)" });
@@ -36,6 +40,21 @@ const t4 = createTask(ctx, org, owner, { title: "Gửi xác nhận đặt phòng
 move(t4.id, "QUEUED", "RUNNING", "VALIDATING");
 addEvidence(ctx, org, t4.id, { kind: "app_state", summary: "Trạng thái: Đã đặt phòng 203 (sandbox PMS)" });
 move(t4.id, "COMPLETED");
+
+// Communication Workspace: a Sandbox channel (no real customers) and a Zalo connection that honestly needs sign-in.
+grantPermission(ctx, org, owner, lan.id, "message.send", "sandbox:*");
+const sandbox = addConnection(ctx, org, owner, { channel: "sandbox", name: "Kênh thử nghiệm" });
+addConnection(ctx, org, owner, { channel: "zalo_web", name: "Zalo khách sạn", status: "requires_authentication", detail: "chủ sở hữu cần tự đăng nhập Zalo trong Chrome rồi gắn phiên" });
+const channel = host.comms.adapterFor(ctx, org, sandbox.id) as SandboxChannel;
+channel.receive("guest_hoa", "Chị Hoa", "Em ơi còn phòng đôi tối 20/12 không?");
+channel.receive("guest_tuan", "Anh Tuấn", "Cho anh gặp quản lý, phòng 402 máy lạnh hỏng");
+const { awareness, attention } = host.comms.engine(ctx, org);
+for (const signal of await pollChannel(ctx, org, sandbox.id, channel)) awareness.ingest(signal);
+const routed = routeMessageSignals(ctx, org, awareness, attention, lan.id);
+const hoa = routed.find((r) => r.reason === "new task" && getConversation(ctx, org, r.conversationId).externalId === "guest_hoa")!;
+const reply = createDraft(ctx, org, { kind: "employee", id: lan.id }, hoa.conversationId, "Dạ còn phòng đôi tối 20/12 ạ, giá 900.000đ/đêm đã gồm ăn sáng.");
+submitDraft(ctx, org, { kind: "employee", id: lan.id }, reply.id);
+console.log(`preview conversation: ${hoa.conversationId}`);
 
 const port = Number(process.env.OMB_PORT) || 8799;
 const server = createServer((req, res) => {

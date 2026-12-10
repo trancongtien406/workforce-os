@@ -27,12 +27,22 @@ Based on OpenMausBot 0.1.200 (`3d05444ccdc2`).
 - App sessions mapped to WorkforceOS roles (`/me`, `/members`); operator role enforced for people moving tasks and employees.
 - IMAP email awareness source (fixture-tested).
 
+### Added (Messaging Intelligence)
+- Communication Workspace: data (migration v3), `/api/workforce/comms`, and the "Tin nhắn" tab with honest connection
+  and control states.
+- Messaging policies: channels, recipients, working hours, content rules, rate limits, consent, duplicates, handoff.
+- Zalo Web Application Skill over a minimal CDP driver, fixture-tested in real Chrome; live use Requires Credentials.
+- Inbound messages flow from awareness to attention to a task. Sends are approval-required by default, re-checked,
+  verified in the channel, and blocked on human takeover.
+
 ### Fixed
+- Message signals now carry the conversation as their debounce thread (before this, messages from different customers
+  in one poll were folded into a single task).
 - Package schema and UI used sensitive-action ids that did not match the engine's.
 - UI test typing (caught by `tsc -b`).
 
 ### Tests
-- WorkforceOS: 90 vitest tests in 9 files, all passing; electron rail node test 22/22 passing.
+- WorkforceOS: 104 vitest tests in 11 files, all passing; electron rail node test 22/22 passing.
 
 ### Not yet
 See `docs/LIMITATIONS.md`: no live CUA run, no model provider calls, no per-user WorkforceOS sign-in.
