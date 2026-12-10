@@ -277,7 +277,7 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
             if not line:
                 # Seen Dec 10 23:18: launchd's zalo-ax was not Accessibility-trusted, exited, and was never restarted.
                 code = await ax.wait()
-                log("ax", "reader_exited", returncode=code, note="retrying in 15 s; if this repeats, Accessibility is not granted to the launchd chain (the audio fallback still works)")
+                log("ax", "reader_exited", returncode=code, note="retrying in 15 s; if this repeats, Accessibility is not granted to the app (use "Cấp quyền" in the Zalo call section; the audio fallback still works)")
                 await asyncio.sleep(15)
                 ax = await asyncio.create_subprocess_exec(str(home / "bin" / "zalo-ax"), *ax_args,
                                                           stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)

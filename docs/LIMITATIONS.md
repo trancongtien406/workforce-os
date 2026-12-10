@@ -351,8 +351,25 @@ Owner (pt29u): "ở đây ko cần gì tạo key nữa, tôi nghĩ chỉ cần b
 | `zalo-ax` ring detection: dialog text "Cuộc gọi thoại/video đến" in a ZaloCall window maps to `ringing` | Not yet live tested (needs Accessibility under launchd) |
 | Auto-save of a full AX dump to `logs/ax-dump-*.json` when a ZaloCall window appears or content changes, and before every press | Not yet live tested |
 | Answer press: candidates by label/description, then AXDefaultButton, then actionable children (all logged as `press_candidates`) | Not yet live tested, Requires a real call |
-| Accessibility for the launchd-spawned `zalo-ax` | NOT granted: `zalo-ax trusted` from a one-shot LaunchAgent at 23:42 and the watch job at 23:45 both returned `trusted:false` (the same binary from the shell is trusted). Requires one macOS grant. |
+| Accessibility for the launchd-spawned `zalo-ax` | NOT granted: `zalo-ax trusted` from a one-shot LaunchAgent at 23:42 and the watch job at 23:45 both returned `trusted:false` (the same binary from the shell is trusted). Superseded Dec 11: the job now runs under the app (see the next section). |
 | Caller speech recorded | Not yet live tested: both recordings (34 s and 42 s) contain only the ringtone; nobody answered |
 | System-audio capture (zalo-tap) under launchd | Live Tested: the recordings have real ringtone audio at about -16 dBFS |
 
 If Accessibility stays untrusted, the watch job logs `ax reader_exited` every 15 s and the audio fallback still plays and records the clip, but it cannot press Answer.
+
+
+### Zalo call: the app runs the watch job (Dec 11, 00:00)
+
+The bash LaunchAgent is retired: macOS did not give a launchd-run job the app's Accessibility permission, and nobody should have to add `/bin/bash`.
+
+| Item | Status |
+| --- | --- |
+| The app's server starts the single `run.py watch` job when the app launches, restarts it after a crash (5 s, 10 s ... 60 s back-off), and stops it when switched off in the app | Live Tested on the Mac (started at launch; killed once, restarted in 6 s) |
+| Exactly one watch job: stray watch jobs are stopped, `run.py` refuses a second, a manual "Phát vào cuộc gọi" job is never interrupted | Live Tested (a second manual start was refused); unit-tested |
+| `zalo-ax` Accessibility under the app: `accessibility_trusted: true`, AX state reads work (app launched through LaunchServices with `open`, so the app is the responsible process) | Live Tested |
+| Watch job stops when the app quits (`ZALO_CALL_PARENT_PID` guard in `run.py`) | Not yet live tested (the app was not quit again); next app start also stops any leftover job |
+| In-app banner and "Cấp quyền" (runs `zalo-ax request-trust` from the app) / "Mở Cài đặt" buttons; green when granted | Live Tested for the granted state (no prompt appeared, as expected); the prompt itself Requires a Mac where access is not yet granted |
+| Audio capture ("Ghi âm thanh hệ thống") permission for the app | Not yet live tested: macOS asks the first time the app taps Zalo's audio during a call; the section only links to the setting |
+| Start at login: LaunchAgent `com.workforceos.open-app` only runs `open -g -a OpenMausBot.app` with the data dir; the app does the rest | Installed, takes effect at the next login (Not yet live tested) |
+| Answer press, ringing detection, clip playback on a real answered call | Not yet live tested, Requires a real call |
+| Restart caveat | Changing "tự bấm nghe" restarts the watch job (a few seconds); a call in progress at that moment would lose its recording |
