@@ -317,3 +317,27 @@ Owner (pt29u): "ở đây ko cần gì tạo key nữa, tôi nghĩ chỉ cần b
 - **Duplicate watch jobs (bug).** Two `run.py watch … --answer` jobs started from the app (23:02:46 pid 33834, 23:06:44 pid 35606) were running together; the pid file knew only 35606. Fix: Python refuses a second clip job, the server records the job as soon as it starts it, and "Dừng" also stops clip jobs the file doesn't know about. **Not yet deployed to the Mac.**
 - **Auto-play: ON, with auto-answer ON (both jobs have `--answer`).** Not safe by the rule "plays only when connected, never auto-answers". All call-state readings so far are idle; nothing was auto-answered. Left running for Tiến to decide.
 - **Recording the caller: Not yet live tested (Requires a real call).** The tap starts on `com.vng.zalo.zalocall` but Zalo plays nothing without a call.
+
+### Call detection, persistent watch job, defaults (Mac, Dec 10, 23:12–23:20)
+- **Live finding (23:12):** during a real Zalo call, `zalo-ax` said idle. It only read the main Zalo app's window (settings page). The call UI belongs to the helper `/Applications/Zalo.app/Contents/ZaloHelper.app/Contents/MacOS/ZaloCall` (bundle `com.vng.zalo.zalocall`, pid 1003).
+- **Fix:** `zalo-ax` now inspects every running app with bundle prefix `com.vng.zalo` (main app, ZaloCall, ZaloCap), and their AXWindows plus focused/main window. Window tags look like `com.vng.zalo.zalocall#1003`.
+  - New `zalo-ax apps` lists those processes, the window-server windows (owner, onscreen, bounds) and each process's AX window count.
+  - Classification uses the call helper's windows for in_call (hang-up label, call timer) and incoming (answer + decline).
+  - `press answer` looks in the ZaloCall windows first, including a press action on a parent of a custom-drawn label. It is an element press, not the mouse.
+- **Result after the call (23:14–23:17): Not verified live.** ZaloCall had **0 AX windows** and no AX children other than menu bar/Touch Bar. The window server listed 6 ZaloCall windows, all offscreen. The call had already ended (the main window showed "Cuộc gọi thoại nhỡ"). The real call-window labels are still unknown; a dump during an active call is needed.
+- **Audio fallback:** new `zalo-tap --audio-state` (read-only, no tap) reports whether Zalo audio processes are playing (`output_running`) or recording (`input_running`), and whether each device is in use. The watch loop polls it every 1 s. After 2 active readings it treats the call as in_call; when inactive it ends the call. An AX "ended" is ignored while audio still shows the call.
+  - BlackHole-in-use is logged only. It is not a trigger, because our own clip playback also uses BlackHole.
+  - Now: ZaloCall output/input not running, BlackHole 2ch not in use. **Not verified during a call.**
+- **Log after Tiến's call:** the zalo-call log ends at 23:06:44. There is no "Phát vào cuộc gọi" (`play request`) and no watch event during the 23:12 call. Both old watch jobs were the old build, which only read the main window. **No `recordings/cuoc-goi-*.wav` exists**; nothing of the caller was recorded.
+- **One persistent watch job:** LaunchAgent `~/Library/LaunchAgents/com.workforceos.zalo-call-watch.plist` (RunAtLoad, KeepAlive) runs `~/wfos-cua/zalo-call/launchd/watch-supervisor.sh`.
+  - The supervisor starts `run.py watch --clip <clip> [--answer]` while `~/wfos-cua/zalo-call/watch.json` says enabled, and stops it while disabled.
+  - It re-reads watch.json every 2 s; supervisor log: `logs/supervisor.log`.
+  - Tiến's two duplicate watch jobs (33834, 35606) were stopped (approved, t33u) and replaced by this one job.
+- **Defaults (t33u):** auto-play on and auto-answer on. `watch.json` = enabled true, auto_answer true. The in-app switch and the "Tự bấm nghe" checkbox read and write it through `POST /api/workforce/zalo-call/watch-settings`. With the agent installed, the app's watch/stop toggles the setting instead of spawning a process.
+- **Tested live:** the supervisor stopped the watch when watch.json was set to disabled (23:18:39) and restarted it when re-enabled (23:18:44). Exactly one `run.py watch --clip mau-mac-dinh.wav --answer` runs.
+- **Accessibility gap under launchd:** zalo-ax started by the LaunchAgent logs "Accessibility not granted to the app that launched zalo-ax" (trusted false). The same binary run from the shell is trusted. So under launchd, AX call-window detection and the auto-answer press cannot work until Tiến grants Accessibility to the LaunchAgent's program. The audio fallback does not need Accessibility, but it only detects a connected call, not an incoming ring, so auto-answer depends on AX.
+- **Clip AI disclosure kept:** the default clip says it is an AI assistant test and not a real person.
+- **LaunchAgent commands:**
+  - Unload: `launchctl bootout gui/$(id -u)/com.workforceos.zalo-call-watch`
+  - Load again: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.workforceos.zalo-call-watch.plist`
+  - Turn off without unloading: set `"enabled": false` in `~/wfos-cua/zalo-call/watch.json`, or use the in-app switch.
