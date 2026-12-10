@@ -38,6 +38,17 @@ export function employeeSoul(employee: Pick<EmployeeView, "name" | "roleTitle" |
   ].filter(Boolean).join("\n");
 }
 
+/** Starts the employee's next turn in its thread (upstream's own send, wired in index.ts). */
+export type ResumeTurn = (botId: string, threadId: string, text: string) => void;
+
+/** What the employee is told once a person decided its approval: a plain chat message, not a tool result. */
+export function resumeText(task: Pick<TaskView, "id" | "title" | "state">, approved: boolean, action: string): string {
+  const what = `${actionVi(action) || action || "hành động"} cho việc "${task.title}" (${task.id})`;
+  return approved
+    ? `[WorkforceOS] Người quản lý đã DUYỆT ${what}. Task đang ở trạng thái ${task.state}. Hãy tiếp tục: làm phần việc đã được duyệt trong phạm vi công cụ của bạn, đính kèm bằng chứng (attach_evidence) rồi gọi complete_task. Nếu phần còn lại nằm ngoài công cụ của bạn hoặc không làm được, gọi fail_task và nói rõ lý do. Sau đó báo ngắn gọn kết quả cho người quản lý.`
+    : `[WorkforceOS] Người quản lý đã TỪ CHỐI ${what}. Task đã chuyển sang ${task.state}. Không thực hiện hành động đó. Báo ngắn gọn cho người quản lý rằng bạn đã dừng và chưa làm gì.`;
+}
+
 export class ChatBridge {
   private ctx: Ctx;
   private orgId: string;
@@ -182,7 +193,7 @@ export class ChatBridge {
   }
 
   /** The hook for upstream's card-answer routes (like resolveAccessRequest): null for any card that isn't ours. */
-  resolveCard(threadId: string, requestId: string, behavior: string, message: unknown, decidedBy: Actor): { status: number; body: unknown } | null {
+  resolveCard(threadId: string, requestId: string, behavior: string, message: unknown, decidedBy: Actor, resume?: ResumeTurn): { status: number; body: unknown } | null {
     if (!requestId.startsWith(APPROVAL_REQUEST_PREFIX)) return null;
     const line = this.store.messagesFor(threadId).find((candidate) => candidate.card?.requestId === requestId);
     if (!line?.card) return null;
@@ -202,6 +213,14 @@ export class ChatBridge {
       }
     }
     this.onApprovalDecided(approvalId, approve);
+    // The agent only acts when a turn runs: say the decision to it in its own thread, through upstream's normal send, so it
+    // continues (complete_task / fail_task / reports). Without this an approved task sat RUNNING forever (live Codex test).
+    const link = this.linkForThread(threadId);
+    if (resume && link && approval.taskId) {
+      const task = getTask(this.ctx, this.orgId, approval.taskId);
+      try { resume(link.botId, threadId, resumeText(task, approve, approval.action ?? "")); }
+      catch (error) { this.ctx.log.write({ at: this.ctx.clock.now(), level: "warn", event: "workforce.resume_failed", taskId: task.id, error: (error as Error).message }); }
+    }
     return { status: 200, body: { ok: true, outcome: approve ? "approved" : "declined" } };
   }
 

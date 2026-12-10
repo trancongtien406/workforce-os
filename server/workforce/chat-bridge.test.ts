@@ -104,6 +104,44 @@ describe("chat-first employees", () => {
     stop();
   });
 
+  it("a decided approval gives the employee its next turn through upstream's send, in its own thread", () => {
+    const { ctx, org, link, employee, bridge, stop, seed, work } = setup();
+    const lan: Actor = { kind: "employee", id: employee.id };
+    const sent: Array<{ botId: string; threadId: string; text: string }> = [];
+    const resume = (botId: string, threadId: string, text: string) => { sent.push({ botId, threadId, text }); };
+    const ask = (title: string, action: string) => {
+      const task = work(title);
+      transitionTask(ctx, org, task.id, "RUNNING", lan, "bắt đầu");
+      const approval = requestApproval(ctx, org, { taskId: task.id, employeeId: employee.id, action, summary: title, requiredRole: "manager" }, lan);
+      transitionTask(ctx, org, task.id, "WAITING_APPROVAL", lan, "cần duyệt", { approvalId: approval.id });
+      return { task, requestId: `wf-apr-${approval.id}` };
+    };
+    // Approved: the employee is told in its own thread, as a plain message, to finish with evidence (complete_task / fail_task).
+    const yes = ask("Hoàn cọc TEST-0001", "refund");
+    expect(bridge.resolveCard(link.threadId, yes.requestId, "allow", undefined, seed.ownerActor, resume)).toMatchObject({ body: { outcome: "approved" } });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ botId: link.botId, threadId: link.threadId });
+    expect(sent[0]!.text).toContain("DUYỆT");
+    expect(sent[0]!.text).toContain(yes.task.id);
+    expect(sent[0]!.text).toContain("RUNNING");
+    expect(sent[0]!.text).toContain("complete_task");
+    expect(sent[0]!.text).toContain("fail_task");
+    // Declined: it is told the task stopped and to do nothing.
+    const no = ask("Thanh toán 2.000.000đ", "payment");
+    expect(bridge.resolveCard(link.threadId, no.requestId, "deny", undefined, seed.ownerActor, resume)).toMatchObject({ body: { outcome: "declined" } });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.text).toContain("TỪ CHỐI");
+    expect(sent[1]!.text).toContain("CANCELLED");
+    expect(sent[1]!.text).not.toContain("complete_task");
+    // A card answered twice, an unknown card, or a failing send never start a second turn or break the decision.
+    expect(bridge.resolveCard(link.threadId, yes.requestId, "allow", undefined, seed.ownerActor, resume)).toMatchObject({ status: 409 });
+    expect(bridge.resolveCard(link.threadId, "something-else", "allow", undefined, seed.ownerActor, resume)).toBeNull();
+    expect(sent).toHaveLength(2);
+    const third = ask("Hoàn cọc TEST-0002", "refund");
+    expect(bridge.resolveCard(link.threadId, third.requestId, "allow", undefined, seed.ownerActor, () => { throw new Error("busy"); })).toMatchObject({ body: { outcome: "approved" } });
+    stop();
+  });
+
   it("tasks from other sources (Zalo, email) surface in the assigned employee's chat", () => {
     const { ctx, org, texts, employee, stop } = setup();
     ctx.db.sql.prepare("SELECT 1").get();

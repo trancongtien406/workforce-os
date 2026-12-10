@@ -24,6 +24,11 @@ describe("task state machine", () => {
   });
   it("refuses completion without evidence and transitions out of terminal states", () => {
     expect(checkTransition("VALIDATING", "COMPLETED", facts)).toMatchObject({ ok: false });
+    // A refused move says where the task can go, so an agent can correct itself.
+    const refused = checkTransition("QUEUED", "WAITING_EXTERNAL", facts);
+    expect(refused).toMatchObject({ ok: false });
+    expect((refused as { reason: string }).reason).toContain("QUEUED -> WAITING_EXTERNAL is not a valid transition");
+    expect((refused as { reason: string }).reason).toContain(TASK_TRANSITIONS.QUEUED.join(", "));
     expect(checkTransition("VALIDATING", "COMPLETED", { ...facts, evidenceCount: 1 })).toEqual({ ok: true });
     expect(checkTransition("COMPLETED", "RUNNING", facts)).toMatchObject({ ok: false });
     expect(checkTransition("RUNNING", "RECEIVED", facts)).toMatchObject({ ok: false });

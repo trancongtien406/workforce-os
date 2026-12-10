@@ -82,6 +82,10 @@ describe("WorkforceOS tools for the employee's agent", () => {
     const listed = await client.request("tools/list", {}, AbortSignal.timeout(5_000)) as { tools: Array<{ name: string; inputSchema: { type: string } }> };
     expect(listed.tools.map((tool) => tool.name).sort()).toEqual(["attach_evidence", "complete_task", "create_task", "fail_task", "list_my_tasks", "recall_memory", "request_approval", "run_workflow", "store_memory", "update_task"]);
     expect(listed.tools.every((tool) => tool.inputSchema.type === "object")).toBe(true);
+    // The model is told how a new task moves and that request_approval does the waiting (a live Codex turn tried WAITING_EXTERNAL from QUEUED).
+    const updateTool = (listed.tools as Array<{ name: string; description?: string }>).find((tool) => tool.name === "update_task")!;
+    expect(updateTool.description).toContain("A new task is QUEUED");
+    expect(updateTool.description).toContain("request_approval moves the task to WAITING_APPROVAL itself");
     await client.close();
     // A wrong or missing token is refused.
     const bad = await fetch(`${base}${WORKFORCE_MCP_PATH}`, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer wfo_emp_nope" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
@@ -97,6 +101,10 @@ describe("WorkforceOS tools for the employee's agent", () => {
     expect(getTask(host.ctx(), host.orgId(), taskId)).toMatchObject({ state: "QUEUED", employeeId: lan.employee.id, source: "human" });
     expect((await call("create_task", { title: "Kiểm tra phòng trống 20/12 cho chị Hoa", requestKey: "msg-1" })).structuredContent.duplicate).toBe(true);
     expect(texts(lan.bot.threadId)).toContain("Đã nhận việc: Kiểm tra phòng trống 20/12 cho chị Hoa");
+    // A refused move names the states the task can go to.
+    const refused = await call("update_task", { taskId, state: "WAITING_EXTERNAL", reason: "chờ" });
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]!.text).toContain("QUEUED -> WAITING_EXTERNAL is not a valid transition (from QUEUED:");
     expect((await call("update_task", { taskId, state: "RUNNING", reason: "mở PMS" })).isError).toBe(false);
     const claim = await call("complete_task", { taskId, summary: "Còn phòng" });
     expect(claim.isError).toBe(true);

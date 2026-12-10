@@ -122,7 +122,7 @@ export type WorkforceToolName = keyof typeof schemas;
 
 const DESCRIPTIONS: Record<WorkforceToolName, string> = {
   create_task: "Record a piece of work you were asked to do in this conversation as a tracked task assigned to you. Use it when the message is a real request, not small talk. Returns the task id.",
-  update_task: "Move one of your tasks to a working state (QUEUED, PLANNING, RUNNING, WAITING_INPUT, WAITING_EXTERNAL, PAUSED, BLOCKED) with a short reason.",
+  update_task: "Move one of your tasks to a working state (QUEUED, PLANNING, RUNNING, WAITING_INPUT, WAITING_EXTERNAL, PAUSED, BLOCKED) with a short reason. A new task is QUEUED: move it to PLANNING or RUNNING before waiting states. Do not use this to wait for an approval; request_approval moves the task to WAITING_APPROVAL itself.",
   request_approval: "Ask a person to approve a sensitive action on one of your tasks (payment, refund, contract_sign, data_delete, ...). The task waits; the chat shows Duyệt / Từ chối. You cannot approve it yourself.",
   attach_evidence: "Attach evidence (what you observed or produced) to one of your tasks.",
   complete_task: "Finish one of your tasks. Requires evidence (attached before or passed here); a claim without evidence is refused.",

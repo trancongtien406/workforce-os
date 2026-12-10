@@ -35,6 +35,8 @@ export interface WorkforceRouteDeps {
   store?: BridgeStore;
   /** Upstream's stored MCP servers: with them, each employee's bot gets its WorkforceOS tools (agent-tools.ts). */
   mcp?: McpServerHost;
+  /** Upstream's own send into a bot's thread, as the person who answered a card: how a decided approval gets the employee's next turn. */
+  resume?: (botId: string, threadId: string, text: string, auth: RequestAuth) => void;
 }
 
 export interface WorkforceHost { routes: RouteHandler; resolveCard(threadId: string, requestId: string, behavior: string, message: unknown, auth?: RequestAuth): { status: number; body: unknown } | null;
@@ -213,7 +215,8 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
     if (!bridge || !requestId.startsWith("wf-apr-")) return null;
     if (!auth) return { status: 403, body: { error: "Không xác định được người trả lời." } };
     try {
-      return bridge.resolveCard(threadId, requestId, behavior, message, resolveActor(ctx!, orgId, ownerId, identityOf(auth)));
+      const resume = deps.resume ? (botId: string, thread: string, text: string) => deps.resume!(botId, thread, text, auth) : undefined;
+      return bridge.resolveCard(threadId, requestId, behavior, message, resolveActor(ctx!, orgId, ownerId, identityOf(auth)), resume);
     } catch (error) {
       if (error instanceof WorkforceError) return { status: STATUS[error.code], body: { error: error.message, code: error.code } };
       throw error;

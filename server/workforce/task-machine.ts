@@ -66,7 +66,7 @@ export type TransitionCheck = { ok: true } | { ok: false; reason: string };
 
 export function checkTransition(from: TaskState, to: TaskState, facts: TransitionFacts): TransitionCheck {
   if (isTerminal(from)) return { ok: false, reason: `task is already ${from}` };
-  if (!canTransition(from, to)) return { ok: false, reason: `${from} -> ${to} is not a valid transition` };
+  if (!canTransition(from, to)) return { ok: false, reason: `${from} -> ${to} is not a valid transition (from ${from}: ${TASK_TRANSITIONS[from].join(", ") || "none"})` };
   if (to === "COMPLETED" && facts.evidenceCount === 0) return { ok: false, reason: "completion needs verified evidence" };
   if ((to === "PLANNING" || to === "RUNNING") && facts.openDependencies > 0 && (from === "QUEUED" || from === "BLOCKED" || from === "RECEIVED")) {
     return { ok: false, reason: `${facts.openDependencies} dependencies are not completed` };
