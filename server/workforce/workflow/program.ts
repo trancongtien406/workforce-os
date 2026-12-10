@@ -33,7 +33,7 @@ const step: z.ZodType<Step> = z.lazy(() => z.union([
   z.object({ kind: z.literal("assert"), id, condition, message: z.string() }).strict(),
   z.object({ kind: z.literal("approval"), id, action: z.string(), summary: z.string() }).strict(),
   z.object({ kind: z.literal("checkpoint"), id }).strict(),
-  z.object({ kind: z.literal("branch"), id, if: condition, then: z.array(step), else: z.array(step).optional() }).strict(),
+  z.object({ kind: z.literal("branch"), id, if: condition, whenTrue: z.array(step), whenFalse: z.array(step).optional() }).strict(),
   z.object({ kind: z.literal("loop"), id, over: z.string(), as: z.string(), body: z.array(step), maxIterations: z.number().int().positive().max(1000) }).strict(),
 ]));
 export const definitionSchema = z.object({
@@ -63,7 +63,7 @@ export function validateDefinition(raw: unknown): ValidationResult {
         if (s.compensate) visit(s.compensate, scope);
       }
       if (s.kind === "read") scope.add(s.into);
-      if (s.kind === "branch") { visit(s.then, new Set(scope)); visit(s.else ?? [], new Set(scope)); }
+      if (s.kind === "branch") { visit(s.whenTrue, new Set(scope)); visit(s.whenFalse ?? [], new Set(scope)); }
       if (s.kind === "loop") { if (!scope.has(s.over)) errors.push(`loop ${s.id} iterates undeclared ${s.over}`); visit(s.body, new Set([...scope, s.as])); }
     }
   };
@@ -90,12 +90,12 @@ export function compileProgram(definition: WorkflowDefinition): Program {
         case "branch": {
           const jump: Op = { op: "jump_unless", condition: s.if, target: -1, id: s.id };
           ops.push(jump);
-          emit(s.then);
-          if (s.else?.length) {
+          emit(s.whenTrue);
+          if (s.whenFalse?.length) {
             const skip: Op = { op: "jump", target: -1, id: `${s.id}:end` };
             ops.push(skip);
             jump.target = ops.length;
-            emit(s.else);
+            emit(s.whenFalse);
             skip.target = ops.length;
           } else {
             jump.target = ops.length;

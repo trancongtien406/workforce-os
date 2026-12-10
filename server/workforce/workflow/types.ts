@@ -31,7 +31,7 @@ export type Step =
   | { kind: "assert"; id: string; condition: Condition; message: string }
   | { kind: "approval"; id: string; action: string; summary: string }
   | { kind: "checkpoint"; id: string }
-  | { kind: "branch"; id: string; if: Condition; then: Step[]; else?: Step[] }
+  | { kind: "branch"; id: string; if: Condition; whenTrue: Step[]; whenFalse?: Step[] }
   | { kind: "loop"; id: string; over: string; as: string; body: Step[]; maxIterations: number };
 
 export interface ParamSpec { name: string; type: "string" | "number" | "boolean" | "string[]"; required: boolean; pattern?: string; description?: string; secret?: false }
