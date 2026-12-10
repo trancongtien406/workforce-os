@@ -94,6 +94,7 @@ export function promote(ctx: Ctx, orgId: string, actor: Actor, workflowId: strin
   requireUser(ctx, orgId, actor, "manager");
   return ctx.db.tx(() => {
     const current = getVersion(ctx, orgId, workflowId, number);
+    if (current.status === "production") return getWorkflow(ctx, orgId, workflowId);
     if (current.status !== "approved" && current.status !== "retired") throw new WorkforceError("conflict", `only an approved version goes to production (this one is ${current.status})`);
     if (current.status === "retired" && !current.approvedBy) throw new WorkforceError("conflict", "a version that was never approved cannot be restored");
     ctx.db.sql.prepare("UPDATE workflow_versions SET status = 'retired' WHERE workflow_id = ? AND org_id = ? AND status = 'production'").run(workflowId, orgId);

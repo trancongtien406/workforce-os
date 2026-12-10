@@ -18,7 +18,7 @@ export interface CompileInput {
 
 export interface CompileReport { result: ValidationResult; dropped: string[]; params: string[] }
 
-const SIDE_EFFECT_LABEL = /\b(save|submit|send|confirm|book|pay|delete|create|lưu|gửi|xác nhận|đặt|thanh toán|xóa|tạo)\b/iu;
+const SIDE_EFFECT_LABEL = /(?:^|[^\p{L}])(save|submit|send|confirm|book|pay|delete|create|lưu|gửi|xác nhận|đặt|thanh toán|xóa|tạo)(?=$|[^\p{L}])/iu;
 
 export function compileRecording(input: CompileInput): CompileReport {
   const dropped: string[] = [];
