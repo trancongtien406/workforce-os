@@ -1,5 +1,4 @@
-"""The Answer selector, on a sanitized copy of the Dec 11 00:31 ring dialog (caller name replaced; frames invented to be plausible,
-because that dump carried no frames: the structure, roles, actions and values are the real ones)."""
+"""The Answer selector, on a sanitized copy of the Dec 11 00:44 ring dialog (caller name replaced; roles, actions, values and frames are the real ones)."""
 import sys
 from pathlib import Path
 
@@ -31,38 +30,45 @@ def dialog(button_frame=None, check_a=None, check_b=None, labels=("", "", "")):
     return {"windows": [{"index": 0, "bundle": "com.vng.zalo.zalocall", "subrole": "AXDialog", "frame": WINDOW, "elements": elements}]}
 
 
-BIG_LEFT = {"x": 1120.0, "y": 190.0, "w": 56.0, "h": 56.0}
-BIG_RIGHT = {"x": 1340.0, "y": 190.0, "w": 56.0, "h": 56.0}
+HIDE = {"x": 1403.0, "y": 35.0, "w": 22.0, "h": 22.0}
+LEFT = {"x": 1190.0, "y": 188.0, "w": 53.0, "h": 53.0}
+RIGHT = {"x": 1273.0, "y": 188.0, "w": 53.0, "h": 53.0}
 HIDDEN = {"x": 0.0, "y": 0.0, "w": 0.0, "h": 0.0}
 
 
-def test_never_presses_the_unlabeled_button_that_closed_the_dialog():
-    verdict = choose_answer(dialog(button_frame=BIG_LEFT, check_a=BIG_RIGHT, check_b=HIDDEN))
+def test_real_dialog_presses_the_right_call_button_never_the_hide_button():
+    verdict = choose_answer(dialog(button_frame=HIDE, check_a=LEFT, check_b=RIGHT))
     assert verdict["decision"] == "press"
-    assert verdict["element"]["role"] == "AXCheckBox" and verdict["element"]["path"] == [0, 0, 1]
+    assert verdict["element"]["path"] == [0, 0, 2] and verdict["element"]["frame"] == RIGHT
+    assert verdict["other"] == [0, 0, 1]
 
 
-def test_ambiguous_when_two_checkboxes_are_visible():
-    verdict = choose_answer(dialog(button_frame=BIG_LEFT, check_a=BIG_RIGHT, check_b={"x": 1230.0, "y": 190.0, "w": 56.0, "h": 56.0}))
-    assert verdict["decision"] == "ambiguous" and "2 visible" in verdict["reason"]
+def test_the_rule_follows_position_not_child_order():
+    swapped = choose_answer(dialog(button_frame=HIDE, check_a=RIGHT, check_b=LEFT))
+    assert swapped["decision"] == "press" and swapped["element"]["path"] == [0, 0, 1]
+
+
+def test_ambiguous_with_one_big_button_or_three():
+    assert choose_answer(dialog(button_frame=HIDE, check_a=LEFT, check_b=HIDDEN))["decision"] == "ambiguous"
+    third = dict(LEFT, x=1231.0)
+    assert choose_answer(dialog(button_frame=HIDE, check_a=LEFT, check_b=third))["decision"] == "ambiguous"  # overlapping, not a pair
 
 
 def test_ambiguous_without_frames_and_never_by_order():
-    verdict = choose_answer(dialog())   # the dump of 00:31 had no frames: pressing "the first child" is what went wrong
-    assert verdict["decision"] == "ambiguous"
-    assert verdict.get("element") is None
+    verdict = choose_answer(dialog())
+    assert verdict["decision"] == "ambiguous" and verdict.get("element") is None
 
 
-def test_ignores_elements_outside_the_dialog_or_not_round():
-    outside = {"x": 100.0, "y": 100.0, "w": 56.0, "h": 56.0}
-    wide = {"x": 1120.0, "y": 200.0, "w": 150.0, "h": 30.0}
-    assert choose_answer(dialog(button_frame=BIG_LEFT, check_a=outside, check_b=wide))["decision"] == "ambiguous"
+def test_ignores_pairs_outside_the_dialog_or_in_the_top_half():
+    outside = {"x": 100.0, "y": 188.0, "w": 53.0, "h": 53.0}
+    assert choose_answer(dialog(button_frame=HIDE, check_a=outside, check_b=dict(outside, x=183.0)))["decision"] == "ambiguous"
+    top = dict(LEFT, y=60.0)
+    assert choose_answer(dialog(button_frame=HIDE, check_a=top, check_b=dict(RIGHT, y=60.0)))["decision"] == "ambiguous"
 
 
 def test_a_labeled_answer_button_wins_and_a_labeled_decline_never_does():
-    verdict = choose_answer(dialog(labels=("Từ chối", "Trả lời", "")))
-    assert verdict["decision"] == "press" and verdict["element"]["path"] == [0, 0, 1]
-    assert choose_answer(dialog(labels=("Từ chối", "", "")))["decision"] == "ambiguous"
+    verdict = choose_answer(dialog(button_frame=HIDE, check_a=LEFT, check_b=RIGHT, labels=("", "Trả lời", "Từ chối")))
+    assert verdict["decision"] == "press" and verdict["element"]["path"] == [0, 0, 1] and verdict["reason"] == "labeled as answer"
     assert choose_answer(dialog(labels=("Trả lời video", "", "")))["decision"] == "ambiguous"
 
 

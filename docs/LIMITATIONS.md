@@ -386,3 +386,13 @@ The bash LaunchAgent is retired: macOS did not give a launchd-run job the app's 
 | AX dump now includes every element's frame; `zalo-ax candidates` / `press-path` (presses only if role and frame still match) | Not yet live tested |
 
 Likely outcome of the next call: `answer_ambiguous` with the frames of all three elements in the log, and nothing pressed.
+
+### Zalo call: Answer rule from real frames, and the 00:44 timing miss (Dec 11)
+
+| Item | Status |
+| --- | --- |
+| The unlabeled `AXButton` (22x22 at the dialog's top-right corner) HIDES the call window; Tiến saw "bị ẩn đi" at 00:31, the call was not declined | Live Tested (user observation, matches the close/hide icon in Zalo's resources) |
+| Ring dialog frames (00:44 dump): dialog 344x232 at (1086,30); two 53x53 unlabeled checkboxes at y=188, x=1190 and x=1273, centred in the dialog; no labels, descriptions, identifiers or image names exist | Live Tested (dump) |
+| Answer = the RIGHT button of the two big round bottom-row buttons (decline left, accept right) | Not yet live tested, and only supported by convention: the AX child order (left one first) is not layout, and nothing in the tree names the buttons. If wrong, the press declines the call; the log's `answer_outcome` says whether the mic opened |
+| Attempts used to be spent before the dialog existed (4 tries at 00:43:57-00:44:00, none after the dialog appeared at 00:44:04, call missed) | FAILED live. Now an attempt that finds no dialog costs nothing, an AX ringing event tries at once, retries every 0.7 s until one press, connect, or the ring ends; a lock keeps it to one press per ring |
+| `answer_outcome` log line (mic open within 10 s of the press or not) | Not yet live tested |

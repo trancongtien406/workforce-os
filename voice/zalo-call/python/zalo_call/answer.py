@@ -6,10 +6,11 @@ AXCheckBox elements (the app's own symbols name btnAccept, btnAcceptVideo and bt
 So an unlabeled element is pressed only when the evidence leaves exactly one choice, and otherwise nothing is pressed
 ("answer_ambiguous"). Evidence used, in order:
   1. a label/description/help that says Trả lời / Nghe / Chấp nhận / Answer / Accept;
-  2. elimination: the unlabeled AXButton is what closed the dialog at 00:31:01, so it is never an answer candidate;
+  2. elimination: the unlabeled AXButton (22 pt, top-right corner) only hides the window (Tiến, 00:31), so it is never a candidate;
   3. visibility: an element with no frame, a tiny frame, or a frame outside the dialog is not on screen (a voice call hides the
      video-answer button);
-  4. exactly one visible, round, unlabeled AXCheckBox must remain.
+  4. exactly two big round unlabeled buttons, side by side in the bottom row and centred in the dialog must remain; the right one is Answer
+     (decline left, accept right is the Zalo/phone convention; it is NOT confirmed yet, the 00:44 dump has no label or image name).
 """
 from __future__ import annotations
 
@@ -45,6 +46,29 @@ def visible_round(element: dict, window_frame: dict | None) -> bool:
     return _inside({k: float(frame[k]) for k in "xywh"}, {k: float(window_frame[k]) for k in "xywh"})
 
 
+BIG_SIDE = 40.0   # the call buttons are 53 pt; the hide button is 22 pt
+
+
+def call_button_pair(elements: list[dict], window: dict | None) -> tuple[dict, dict] | None:
+    """Exactly two big round buttons, same size, same row, in the lower half of the dialog, side by side and centred in it.
+    Dec 11 00:44 dump: two 53x53 checkboxes at y=188 (x=1190 and 1273) in a 344x232 dialog at (1086,30). Else None."""
+    if not window:
+        return None
+    big = [e for e in elements if min(e["frame"]["w"], e["frame"]["h"]) >= BIG_SIDE]
+    if len(big) != 2:
+        return None
+    a, b = sorted(big, key=lambda e: e["frame"]["x"])
+    fa, fb, w = a["frame"], b["frame"], window
+    same_size = abs(fa["w"] - fb["w"]) <= 4 and abs(fa["h"] - fb["h"]) <= 4
+    same_row = abs((fa["y"] + fa["h"] / 2) - (fb["y"] + fb["h"] / 2)) <= 6
+    lower_half = fa["y"] >= w["y"] + w["h"] / 2 and fb["y"] >= w["y"] + w["h"] / 2
+    apart = fb["x"] - (fa["x"] + fa["w"]) >= 8
+    centre = ((fa["x"] + fb["x"] + fb["w"]) / 2) - (w["x"] + w["w"] / 2)
+    if not (same_size and same_row and lower_half and apart and abs(centre) <= 0.1 * w["w"]):
+        return None
+    return a, b
+
+
 def ring_window(snapshot: dict) -> dict | None:
     for window in snapshot.get("windows", []):
         texts = " ".join(str(e.get("label") or "") + " " + str(e.get("value") or "") for e in window.get("elements", [])).lower()
@@ -67,12 +91,13 @@ def choose_answer(snapshot: dict) -> dict:
     if len(labeled) > 1:
         return {"decision": "ambiguous", "reason": "several elements are labeled as answer", "considered": considered}
     unlabeled = [e for e in pressable if not _label(e)]
-    # Elimination: the unlabeled AXButton closed the dialog when pressed at 00:31:01 (live-observed), so it is not Answer.
-    candidates = [e for e in unlabeled if e.get("role") != "AXButton"]
-    on_screen = [e for e in candidates if visible_round(e, wframe)]
-    if len(on_screen) == 1:
-        return {"decision": "press", "element": on_screen[0], "reason": "the only visible round unlabeled checkbox (the unlabeled AXButton is excluded: it closed the dialog)", "considered": considered}
-    if not on_screen:
-        reason = "no unlabeled candidate has a usable on-screen frame" if candidates else "only the excluded unlabeled AXButton is pressable"
-        return {"decision": "ambiguous", "reason": reason, "considered": considered}
-    return {"decision": "ambiguous", "reason": f"{len(on_screen)} visible round unlabeled checkboxes; cannot tell Answer from the others", "considered": considered}
+    # Elimination: the small unlabeled AXButton (22x22 at the top-right corner, a white close/hide icon) hides the call window; Tiến saw
+    # exactly that at 00:31 ("bị ẩn đi"), the call kept ringing. It is never an answer candidate.
+    candidates = [e for e in unlabeled if e.get("role") != "AXButton" and visible_round(e, wframe)]
+    pair = call_button_pair(candidates, wframe)
+    if pair is None:
+        return {"decision": "ambiguous", "reason": f"{len(candidates)} big round unlabeled button(s); need exactly two in one bottom row", "considered": considered}
+    left, right = pair
+    return {"decision": "press", "element": right,
+            "reason": "rightmost of the two big round call buttons in the bottom row (Zalo and phone convention: decline left, accept right; not confirmed by a connected call yet)",
+            "considered": considered, "other": left["path"]}
