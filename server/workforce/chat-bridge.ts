@@ -14,7 +14,7 @@ import { decideApproval, listApprovals } from "./approvals.ts";
 import { mountEmployeeTools, unmountEmployeeTools, type McpServerHost } from "./agent-tools.ts";
 import { WorkforceError, type Actor, type Ctx } from "./core.ts";
 import { actionVi, APPROVAL_OPTIONS, approvalQuestion } from "./chat-text.ts";
-import { createEmployee, setEmployeeState } from "./employees.ts";
+import { createEmployee, getEmployee, setEmployeeState } from "./employees.ts";
 import { getTask, onTaskEvent, transitionTask } from "./tasks.ts";
 import type { CreateEmployeeInput } from "../../shared/workforce/types.ts";
 
@@ -71,7 +71,8 @@ export class ChatBridge {
   /** Creates the employee and its upstream bot together (the bot is what appears in the sidebar and chat). */
   createEmployeeWithBot(actor: Actor, input: CreateEmployeeInput): { employee: EmployeeView; link: EmployeeBotLink } {
     const employee = createEmployee(this.ctx, this.orgId, actor, input);
-    return { employee, link: this.attachBot(employee) };
+    const link = this.attachBot(employee);
+    return { employee: getEmployee(this.ctx, this.orgId, employee.id), link };
   }
 
   /** Gives an existing employee a bot (also used to adopt employees created before the chat-first change). */
@@ -82,7 +83,22 @@ export class ChatBridge {
     this.link(employee.id, bot.id, bot.threadId);
     const made = { employeeId: employee.id, botId: bot.id, threadId: bot.threadId };
     this.mountTools(made);
+    this.onDuty(employee.id);
     return made;
+  }
+
+  /** An employee is created Offline; once its bot exists the employee is on duty (Offline -> Starting -> Idle), or its tools
+   * refuse all work and nothing in the chat-first app brings it online (found in the live Codex test). A person can still
+   * pause it or take it Offline later; only Offline is changed here. */
+  private onDuty(employeeId: string): void {
+    const system = { kind: "system" as const, id: "chat" };
+    try {
+      if (getEmployee(this.ctx, this.orgId, employeeId).state !== "Offline") return;
+      setEmployeeState(this.ctx, this.orgId, employeeId, "Starting", system, "bot ready");
+      setEmployeeState(this.ctx, this.orgId, employeeId, "Idle", system, "bot ready");
+    } catch (error) {
+      this.ctx.log.write({ at: this.ctx.clock.now(), level: "warn", event: "workforce.on_duty_failed", employeeId, error: (error as Error).message });
+    }
   }
 
   /** Upstream's New Bot flow made the bot; this makes its employee (role template, scope, autonomy, approvals) and links them. */
@@ -99,7 +115,8 @@ export class ChatBridge {
     if (!(bot.soul ?? "").includes(soul)) this.store.patchBot(bot.id, { soul: bot.soul?.trim() ? `${bot.soul.trim()}\n\n${soul}` : soul });
     const made = { employeeId: employee.id, botId: bot.id, threadId: bot.threadId };
     this.mountTools(made);
-    return { employee, link: made };
+    this.onDuty(employee.id);
+    return { employee: getEmployee(this.ctx, this.orgId, employee.id), link: made };
   }
 
   /** The employee's bot was deleted: unlink it and take its WorkforceOS tools (stored server and token) away. The employee

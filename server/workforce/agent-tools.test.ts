@@ -17,7 +17,6 @@ import { createWorkforceRoutes, type WorkforceHost } from "../routes/workforce.t
 import { Store } from "../store.ts";
 import { employeeServerName, WORKFORCE_MCP_PATH } from "./agent-tools.ts";
 import { listApprovals } from "./approvals.ts";
-import { setEmployeeState } from "./employees.ts";
 import { addUser } from "./org.ts";
 import { getTask, listTasks } from "./tasks.ts";
 
@@ -51,9 +50,8 @@ afterAll(() => { server.close(); rmSync(dir, { recursive: true, force: true }); 
 async function hire(name: string) {
   const response = await fetch(`${base}/api/workforce/employees`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, roleTemplate: "receptionist" }) });
   const body = await response.json() as { employee: { id: string }; bot: { id: string; threadId: string } };
-  const ctx = host.ctx(), org = host.orgId(), sys = { kind: "system", id: "t" } as const;
-  setEmployeeState(ctx, org, body.employee.id, "Starting", sys);
-  setEmployeeState(ctx, org, body.employee.id, "Idle", sys);
+  // Hiring makes the bot, and a bot that exists puts its employee on duty: no manual Starting -> Idle step.
+  expect((await import("./employees.ts")).getEmployee(host.ctx(), host.orgId(), body.employee.id).state).toBe("Idle");
   const serverName = employeeServerName(body.bot.id);
   return { ...body, serverName, entry: servers[serverName] as Record<string, unknown> };
 }

@@ -11,7 +11,6 @@ import { actionVi, approvalQuestion, roleVi } from "./chat-text.ts";
 import { addEvidence, createTask, listTasks, transitionTask } from "./tasks.ts";
 import { decideApproval, listApprovals } from "./approvals.ts";
 import { requestApproval } from "./approvals.ts";
-import { setEmployeeState } from "./employees.ts";
 import { seedOrg, testCtx } from "./testing/fixtures.ts";
 import type { Actor } from "./core.ts";
 
@@ -26,9 +25,7 @@ function setup() {
   const bridge = new ChatBridge(ctx, seed.org.id, store);
   const stop = bridge.attach();
   const { employee, link } = bridge.createEmployeeWithBot(seed.ownerActor, { name: "Lan", roleTemplate: "receptionist" });
-  const sys: Actor = { kind: "system", id: "t" };
-  setEmployeeState(ctx, seed.org.id, employee.id, "Starting", sys);
-  setEmployeeState(ctx, seed.org.id, employee.id, "Idle", sys);
+  expect(employee.state).toBe("Idle"); // its bot exists, so it is on duty without a manual Starting -> Idle step
   const lan: Actor = { kind: "employee", id: employee.id };
   const work = (title: string) => {
     const { task } = createTask(ctx, seed.org.id, lan, { title, employeeId: employee.id, source: "human" });
