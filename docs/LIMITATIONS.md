@@ -212,43 +212,65 @@ Now (Integration Tested):
 - **Not done.** A fresh session per task is upstream's session handling; WorkforceOS does not change it.
 
 
-## Durable owner memory — capture: Live Tested (Mac, Dec 10); pinned block: Live Tested; fresh-session recall: Live Tested, partial; checkpoints: Fixture Tested; 60% pressure → fresh session: Fixture Tested only
-Owner: "quan trọng là của bạn là ko thấy bị context còn openmausbot này bị context nhưu vậy khi mà hết sẽ ko nhớ chuẩn nội dung thông tin của tôi". Code: `server/workforce/owner-memory.ts`, wired in `chat-bridge.ts` and `agent-tools.ts` (commit 94474e1ebe).
-- **What's stored.**
-  - Owner facts, rules and preferences go in the WorkforceOS memory store, scoped to the employee, under keys `owner:<messageId>:<n>`.
-  - Each entry's source is `chat:<messageId>@<ISO time>`.
-  - Task checkpoints go under `task:<taskId>`.
-  - A correction supersedes the closest earlier fact under the same key; the old version stays as history.
-  - The employee is also told (in its soul and in the `store_memory` description) to save these itself under `owner:<topic>`, using the same key to correct.
-- **Safety net (server side, heuristic, no model call).** Owner messages in the employee's thread are split into sentences. A sentence is kept if it has a Vietnamese cue for a fact, rule, preference or correction, is 12–600 characters long and is not a question. Short chit-chat and automated `[WorkforceOS]` lines are skipped.
-  - It can miss facts with no cue word.
-  - It can keep a task instruction as if it were a rule.
-  - Older messages are mined once at app start (backfill).
-- **Secrets.** A message holding a credential (the existing scrubber) or mentioning mật khẩu/password/OTP/mã xác nhận/token/api key is not mined at all.
-- **Pinned block.** "Điều em biết chắc về chủ và công việc …" is at most 2,000 characters: rules first, then newest facts. It is put in the bot's soul together with the open tasks' checkpoints.
-  - Upstream opens a new engine session when the soul changes (`host/resume-check.ts` hashes it), so the soul is only rewritten at start and before a pressure-triggered fresh start, not on every captured fact.
-  - So a fact captured mid-session reaches the pinned block at the next such rewrite. Until then it is only in the running session and in `recall_memory`.
-- **Task checkpoints.**
-  - `update_task` takes optional `next` and `decisions` and saves the task's goal, decisions, progress, exact approved approval texts and next step.
-  - A later task event refreshes the checkpoint and carries the last next step forward.
-  - `list_my_tasks` returns the checkpoint, and `recall_memory` finds it.
-  - **Live gap:** there is no backfill. The two tasks that were open on the Mac before this version (task_a8add785… WAITING_APPROVAL, task_c25084ac… WAITING_INPUT) had no checkpoint, so the soul had no "Việc đang dở" part.
-- **Context pressure.** When the engine's own context reading (`task.usage.context`) is ≥ 60% of the window and the conversation is idle, the bridge:
-  1. checkpoints the open tasks;
-  2. rewrites the soul;
-  3. calls upstream's `startFresh`.
+## Durable owner memory — capture and split: Live Tested (Mac, Dec 10) + Fixture Tested; pinned block and fresh-session recall: Live Tested (matches, one mislabel); checkpoints and backfill: Live Tested; 60% pressure → fresh session: Fixture Tested only
+Owner: "quan trọng là của bạn là ko thấy bị context còn openmausbot này bị context nhưu vậy khi mà hết sẽ ko nhớ chuẩn nội dung thông tin của tôi". Code: `server/workforce/owner-memory.ts`, wired in `chat-bridge.ts` and `agent-tools.ts`. Commits: 94474e1ebe, efabde99a4, bbc8622f28.
 
-  With no reading it is "unknown" and nothing happens; nothing is estimated. This has not fired live (the reading resets after a fresh start).
-- **Live result (Assistant b4b94b8c, Mac app, hot-swapped server, data dir `/Users/mac/wfos-cua/appdata`).**
-  - **Captured.** The 16:26:25 owner message "giờ bạn vào trang cá nhân của mình đó là lễ tân AI là hiểu tính năng mình làm gì, bây giờ bạn đi lướt cmt dạo đi" was saved as one semantic fact. The soul contained the pinned block with it.
-  - **Fresh start.** Upstream's Start fresh was used from the app (⌘⇧K) at 16:43:28.
-  - **Question.** "Em nhớ gì về trang Lễ Tân AI và các quy tắc anh dặn?" was asked as plain chat.
-  - **Answer (16:44:06, no tool calls).**
-    - It recalled "Trang cá nhân của anh là **Lễ tân AI**".
-    - It quoted the task part **"bây giờ bạn đi lướt cmt dạo đi"**, labelled "Anh từng dặn".
-    - The other bullets were the employee's role (receptionist duties) and the platform approval/CAPTCHA/untrusted-content rules from the soul, not owner-given rules.
-  - **Verdict.** Matches the saved text only in part:
-    - The page name is right.
-    - It did not repeat the saved purpose "vào … hiểu tính năng mình làm gì".
-    - It presented a task instruction as an owner rule, because the captured sentence mixes the fact and the instruction.
-  - Screenshots: `/workspace/workforceos-shots/live/23-start-fresh-divider.png`, `25-fresh-session-recall.png`.
+### What is stored, and how
+- **Splitting.** Heuristic, no model call. Upstream has a model path for titles, but it isn't wired here, so every owner message would otherwise cost a turn of your Codex login.
+  - Each owner sentence is split into clauses on ", bây giờ / giờ / rồi / sau đó / xong / và" and on "rồi". It is also split on "và" or "," before an order.
+  - A clause is one of three types:
+    - a **standing rule**: luôn, đừng, không được, cấm, chỉ được, mỗi khi… A sentence that opens with one stays whole. Preferences (thích, văn phong, xưng hô) count as rules too.
+    - an **instruction** for the work at hand: bạn/em + verb, hãy, cứ…, or a clause ending in "… đi". Empty orders ("tiếp tục đi", "lại đi") are dropped.
+    - a **fact**: cue words such as là, trang, sản phẩm, giá…
+  - A fact named inside an order is kept as a fact too. Example: "vào trang cá nhân của mình đó là lễ tân AI là hiểu tính năng mình làm gì" gives "Trang cá nhân của chủ (anh) là lễ tân AI" and "… cho thấy tính năng chủ (anh) làm gì".
+  - Owner pronouns (mình/tôi/tao) become "chủ (anh)". The first live answer misread "trang cá nhân của mình" as the employee's own page.
+- **Where each type goes.**
+  - Facts and rules go to employee-scoped memory as `semantic`/`procedural` under `owner:<messageId>:<n>`.
+  - Instructions go to `working` memory under `instruction:<messageId>:<n>`. They are kept 24 h and copied into the open task's checkpoint ("Lệnh của chủ cho việc này"). They are never standing rules.
+- **Traceability.** The source is `chat:v3:<messageId>@<ISO time> “<the owner's sentence>”`, so the raw quote is kept.
+- **Re-mine.** At startup, messages mined by an earlier splitter (v1 `chat:<id>@`, v2 `chat:v2:`) are mined again:
+  - the old entries are superseded in place, with history kept;
+  - an old entry with no new counterpart gets a superseding tombstone that expires at once.
+
+  Live: the v1 combined entry `owner:27ea49f4…:0` now has versions 1 (combined) → 2 (v2 fact) → 3 ("Trang cá nhân của chủ (anh) là lễ tân AI").
+- **Dedupe and corrections.** Near-duplicates are skipped, compared both ways so a fact that adds to another is kept. A correction supersedes the closest earlier fact.
+- **Secrets.** A message with a credential, or mentioning mật khẩu/password/OTP/mã xác nhận/token/api key, is not mined.
+- **The employee's own saves.** It is told to `store_memory` facts and rules itself, and to put instructions in the task (`update_task` next/decisions).
+
+### What the employee sees
+- **Pinned block** (≤ 2,000 characters, in the soul):
+  - It tells the employee to treat the block as verified facts, call `recall_memory` first when asked what it remembers, say "chưa có trong ghi nhớ" instead of inventing, keep owner-given items apart from role/system rules, and read "chủ (anh)" as the owner.
+  - Sections: "Chủ đã dặn (quy tắc lâu dài)", "Chủ đã nói (thông tin)", and "Lệnh gần nhất … (không phải quy tắc lâu dài)", which shows the 3 newest instructions and always keeps its room. An empty section says "(chưa có trong ghi nhớ)".
+- **`recall_memory` results.** Each result carries a label: thông tin chủ đã nói / quy tắc lâu dài chủ đã dặn / lệnh của chủ cho việc đang làm (KHÔNG phải quy tắc lâu dài) / điểm lưu của việc. The results also carry a note to answer only from them.
+
+### Task checkpoints
+- **Contents.** Goal (the description, else the title), decisions, last 4 transitions, the owner's instructions since the task began, exact approved texts, texts still pending approval, and the next step.
+- **Next step.** If the employee gave none, it is inferred from the state and marked "(suy ra từ trạng thái)".
+- **Backfill.** At startup, open tasks without a checkpoint get one. Live: both open tasks got one.
+- **Limit.** Open-task checkpoints in the soul are capped at 1,500 characters, so only the WAITING_INPUT task's checkpoint fit. The WAITING_APPROVAL one, which holds the long pending text, is reachable through `list_my_tasks`/`recall_memory`.
+
+### Context pressure
+When the engine's own reading is ≥ 60% of the window and the chat is idle, the bridge:
+1. checkpoints the open tasks;
+2. rewrites the soul;
+3. runs upstream `startFresh`.
+
+With no reading it is "unknown" and nothing happens. This has not fired live.
+
+### Live result (Assistant b4b94b8c; server hot-swapped twice, backups `server-backup-1652` and `-1657`; permissions still OK)
+- Start fresh (⌘⇧K) ran at 16:57:38. Then the question "Em nhớ gì về trang Lễ Tân AI và các quy tắc anh dặn?" was asked.
+- The employee called `recall_memory` once (16:58:11). Its answer:
+  - **Matches:**
+    - "Trang cá nhân của anh là Lễ Tân AI" and "Trang đó thể hiện các tính năng anh đang làm".
+    - Instructions listed under "Lệnh cho việc hiện tại — không phải quy tắc lâu dài".
+    - Task state (waiting for a group name/link; the Theanh28 comment drafted, not posted, waiting for approval; that approval really is still pending).
+    - "Quy tắc lâu dài … chưa có trong ghi nhớ", which is correct since none are saved.
+  - **Mislabel:** "Mục tiêu là nghiên cứu trang…" comes from the task checkpoint's goal but was listed under what the owner said.
+- An earlier run (16:54, v2 splitter, before the pronoun fix) said "Đây là trang cá nhân của em" and listed instructions as "Quy tắc anh đã dặn". The pronoun change and the labels fixed both.
+- Screenshot: `/workspace/workforceos-shots/live/30-fresh-recall-split-memory.png`. It shows the app window only. The small "Assistant's computer" preview mirrors the Mac screen.
+
+### Limits
+- Cue-word heuristics can miss facts with unusual wording, split a sentence wrongly, or treat a request phrased as a statement as a fact.
+- Instructions expire after 24 h unless copied into a task checkpoint.
+- The pinned block reaches the model only when a session starts.
+- The employee may still blend sources in prose, as the goal line above shows.
