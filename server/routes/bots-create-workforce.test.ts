@@ -62,6 +62,11 @@ describe("New bot with a WorkforceOS role", () => {
     expect(fx.host.bridge()!.linkFor(employeeId)).toMatchObject({ botId: sent.body.bot.id });
     expect(fx.servers[employeeServerName(sent.body.bot.id)]).toMatchObject({ type: "http", bot: sent.body.bot.id });
     expect(fx.store.bot(sent.body.bot.id)!.name).toBe("Thu");
+    // The bot is told it is this employee and how to use its tools (without it a live Codex turn never called them).
+    const soul = fx.store.bot(sent.body.bot.id)!.soul ?? "";
+    expect(soul).toContain("Kế toán");
+    expect(soul).toContain("create_task");
+    expect(soul).toContain("request_approval");
   });
 
   it("refuses invalid WorkforceOS fields before any bot is made; a plain New bot is unchanged", async () => {
