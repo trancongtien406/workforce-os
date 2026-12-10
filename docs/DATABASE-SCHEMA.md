@@ -14,3 +14,7 @@ draft/tested/approved/production/retired/rejected, digest), `workflow_executions
 departments, roles, skills, skill_versions, application_skills, knowledge, runtimes, providers, conversations,
 messages, call_sessions, automations, schedules, packages, package_versions, marketplace_listings, installations (used
 by package install), license_entitlements, evaluations, evaluation_results, kpis, computers.
+
+## Migration v2
+`user_identities (org_id, identity, user_id)` maps app sign-ins to users. `email_seen (org_id, mailbox, uid_validity,
+last_uid)` is the IMAP watcher cursor.

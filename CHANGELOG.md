@@ -19,8 +19,20 @@ Based on OpenMausBot 0.1.200 (`3d05444ccdc2`).
 - Docs in `docs/` (product, architecture, upstream audit, engines, security, permissions, schema, state machines,
   package specs, testing, limitations) and ADRs in `docs/adr/`.
 
+### Added (second pass)
+- VietNam-Business-Builder importer with content-kind classification and legal flags; Hospitality reference
+  department (1 department + 5 employee packages) in `shared/workforce/catalog/hospitality/`; department install;
+  policy evaluation runner.
+- Task detail view with evidence and event timeline.
+- App sessions mapped to WorkforceOS roles (`/me`, `/members`); operator role enforced for people moving tasks and employees.
+- IMAP email awareness source (fixture-tested).
+
+### Fixed
+- Package schema and UI used sensitive-action ids that did not match the engine's.
+- UI test typing (caught by `tsc -b`).
+
 ### Tests
-- WorkforceOS: 74 vitest tests in 7 files, all passing; electron rail node test 22/22 passing.
+- WorkforceOS: 90 vitest tests in 9 files, all passing; electron rail node test 22/22 passing.
 
 ### Not yet
 See `docs/LIMITATIONS.md`: no live CUA run, no model provider calls, no per-user WorkforceOS sign-in.
