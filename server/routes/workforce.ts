@@ -159,6 +159,20 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
         return json(res, 200, { employee: setEmployeeState(c, orgId, id, input.state as EmployeeState, actor(), typeof input.reason === "string" ? input.reason : null) });
       }
     }
+    // The bot settings panel (WorkforceAutonomyCard) reaches an employee's auto mode by its bot: GET / PUT
+    // /api/workforce/bots/:botId/autonomy. A bot that is not an employee answers 404 and the card stays hidden.
+    if (head === "bots" && id && sub === "autonomy") {
+      const row = c.db.sql.prepare("SELECT employee_id FROM employee_bots WHERE org_id = ? AND bot_id = ?").get(orgId, id) as { employee_id: string } | undefined;
+      if (!row) throw new WorkforceError("not_found", "that bot is not an AI employee");
+      if (method === "GET") return json(res, 200, { employeeId: row.employee_id, autonomy: getAutonomy(c, orgId, row.employee_id) });
+      if (method === "PUT" || method === "POST") {
+        const input = await body();
+        const autonomy = setAutonomy(c, orgId, me, row.employee_id, { mode: input.mode, allow: input.allow, maxPerHour: input.maxPerHour });
+        const resume = deps.resume ? (botId: string, thread: string, text: string) => deps.resume!(botId, thread, text, auth) : undefined;
+        const applied = autonomy.mode === "auto" && bridge ? bridge.applyAutonomy(row.employee_id, resume) : [];
+        return json(res, 200, { employeeId: row.employee_id, autonomy, applied });
+      }
+    }
     if (head === "tasks") {
       if (!id && method === "GET") {
         const states = url.searchParams.get("state")?.split(",").filter((s): s is TaskState => TASK_STATES.includes(s as TaskState));

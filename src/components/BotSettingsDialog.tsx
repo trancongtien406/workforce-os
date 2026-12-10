@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { WorkforceAutonomyCard } from "./bot-settings/WorkforceAutonomyCard";
 import { ChevronDown, Search, X } from "lucide-react";
 
 import { type Bot } from "@/state/store";
@@ -163,7 +164,7 @@ export function BotSettingsDialog({ bot, overlay = false }: {
       case "model":
         return <ModelSection bot={bot} />;
       case "permissions":
-        return <PermissionsSection bot={bot} derived={derived} />;
+        return <div className="flex flex-col gap-4"><PermissionsSection bot={bot} derived={derived} /><WorkforceAutonomyCard bot={bot} /></div>;
       case "voice":
         return <VoiceSection bot={bot} derived={derived} />;
       case "visibility":
