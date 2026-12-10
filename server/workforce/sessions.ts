@@ -79,13 +79,21 @@ export class ComputerSessionManager {
     return () => set.delete(controller);
   }
 
+  private abortAll(computerId: string, why: string): number {
+    const set = this.aborts.get(computerId);
+    const live = [...(set ?? [])].filter((controller) => !controller.signal.aborted);
+    for (const controller of live) controller.abort(new Error(why));
+    set?.clear();
+    return live.length;
+  }
+
   /** A person takes the mouse and keyboard. Any employee lease ends and its runs are aborted at the next step boundary. */
   takeOver(computerId: string, actor: Actor): Lease {
     const user = requireUser(this.ctx, this.orgId, actor, "operator");
     return this.ctx.db.tx(() => {
       const now = this.ctx.clock.now();
       this.ctx.db.sql.prepare("UPDATE computer_sessions SET released_at = ?, release_reason = 'human_takeover' WHERE org_id = ? AND computer_id = ? AND released_at IS NULL").run(now, this.orgId, computerId);
-      for (const controller of this.aborts.get(computerId) ?? []) controller.abort(new Error("human takeover"));
+      this.abortAll(computerId, "human takeover");
       this.gate?.take(computerId);
       const id = newId("cs");
       const expires = now + 24 * 3600_000;
@@ -105,8 +113,7 @@ export class ComputerSessionManager {
 
   emergencyStop(computerId: string, actor: Actor): number {
     requireUser(this.ctx, this.orgId, actor, "operator");
-    const aborted = this.aborts.get(computerId)?.size ?? 0;
-    for (const controller of this.aborts.get(computerId) ?? []) controller.abort(new Error("emergency stop"));
+    const aborted = this.abortAll(computerId, "emergency stop");
     this.ctx.db.sql.prepare("UPDATE computer_sessions SET released_at = ?, release_reason = 'emergency_stop' WHERE org_id = ? AND computer_id = ? AND released_at IS NULL").run(this.ctx.clock.now(), this.orgId, computerId);
     audit(this.ctx, this.orgId, actor, "computer.emergency_stop", computerId, { aborted });
     return aborted;

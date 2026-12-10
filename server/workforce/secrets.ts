@@ -3,7 +3,7 @@
 import { redactSecretsInText } from "../../shared/redact.ts";
 
 const LABELLED = /\b(pass(?:word|wd|code)?|mật khẩu|mat khau|pin|otp|one[- ]time (?:code|password)|mã (?:otp|xác (?:thực|nhận))|2fa code|verification code|cvv|cvc|secret|api[_ -]?key|token)\b(\s*(?:is|là|:|=)\s*)("[^"]*"|'[^']*'|\S+)/giu;
-const CARD = /\b(?:\d[ -]?){13,19}\b/g;
+const CARD = /\b\d(?:[ -]?\d){12,18}\b/g;
 
 function luhn(digits: string): boolean {
   let sum = 0;
