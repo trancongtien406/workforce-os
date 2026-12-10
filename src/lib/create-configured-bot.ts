@@ -51,7 +51,7 @@ export async function createConfiguredBot(
     // WorkforceOS: the server also put an employee allowed the person's real browser on This computer; a draft left on Auto
     // keeps that place instead of resetting it.
     const { computer: draftComputer, ...rest } = profile as typeof profile & { computer?: unknown };
-    const keepPlace = Boolean(workforce && bot.computer && (draftComputer === undefined || draftComputer === null || draftComputer === "auto"));
+    const keepPlace = Boolean(workforce && bot.computer && (draftComputer === undefined || draftComputer === null || (draftComputer as string) === "auto"));
     const patched = await update(bot.id, { ...(keepPlace ? rest : profile), ...(soul !== undefined ? { soul } : {}), ...draft.consent }, new AbortController().signal,
       request, approvals, bot);
     bot = { ...bot, ...patched };
