@@ -273,7 +273,7 @@ describe("durable owner memory in the chat", () => {
     const soul = store.bot(link.botId)!.soul!;
     expect(soul).toContain("Điều em biết chắc về chủ");
     expect(soul).toContain("Chủ đã dặn (quy tắc lâu dài):\n• Luôn xưng em với khách");
-    expect(soul).toContain("• Trang Lễ Tân AI là sản phẩm của mình, giá 299k một tháng");
+    expect(soul).toContain("• Trang Lễ Tân AI là sản phẩm của chủ (anh), giá 299k một tháng");
     expect(soul).not.toContain("DUYỆT");
     expect(soul).toContain(`Việc "Giới thiệu trang Lễ Tân AI" (${task.id})`);
     expect(soul).toContain(employeeSoul(employee));
@@ -295,7 +295,7 @@ describe("owner memory backfill", () => {
     again.attachBot(employee);
     again.attachBot(employee);
     const soul = store.bot(link.botId)!.soul!;
-    expect(soul.match(/• Fanpage Lễ Tân AI/g)).toHaveLength(1);
+    expect(soul.match(/• Fanpage Lễ Tân AI của chủ \(anh\)/g)).toHaveLength(1);
     expect(soul).toContain(`Việc đang dở (điểm lưu):\nViệc "Việc cũ đang chờ" (${task.id}), trạng thái QUEUED.`);
     off();
   });

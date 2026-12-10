@@ -23,8 +23,8 @@ describe("owner sentences split into facts, rules and instructions (heuristic)",
   it("splits on Vietnamese connectors and keeps the fact named inside an order", () => {
     expect(ownerClauses(OWNER_1626)).toEqual(["bạn vào trang cá nhân của mình đó là lễ tân AI là hiểu tính năng mình làm gì", "bạn đi lướt cmt dạo đi"]);
     expect(items(OWNER_1626)).toEqual([
-      ["fact", "Trang cá nhân của mình là lễ tân AI"],
-      ["fact", "Trang cá nhân của mình (lễ tân AI) cho thấy tính năng mình làm gì"],
+      ["fact", "Trang cá nhân của chủ (anh) là lễ tân AI"],
+      ["fact", "Trang cá nhân của chủ (anh) (lễ tân AI) cho thấy tính năng chủ (anh) làm gì"],
       ["instruction", "bạn vào trang cá nhân của mình đó là lễ tân AI là hiểu tính năng mình làm gì"],
       ["instruction", "bạn đi lướt cmt dạo đi"],
     ]);
@@ -33,9 +33,9 @@ describe("owner sentences split into facts, rules and instructions (heuristic)",
 
   it("tells standing rules and preferences from orders; drops questions and empty orders", () => {
     expect(items("Chào em. Trang Lễ Tân AI là sản phẩm của mình, giá 299k một tháng. Em đăng bài chưa? Đừng bình luận vào nhóm chính trị.\nMình thích văn phong thân thiện.")).toEqual([
-      ["fact", "Trang Lễ Tân AI là sản phẩm của mình, giá 299k một tháng"],
+      ["fact", "Trang Lễ Tân AI là sản phẩm của chủ (anh), giá 299k một tháng"],
       ["rule", "Đừng bình luận vào nhóm chính trị"],
-      ["rule", "Mình thích văn phong thân thiện"],
+      ["rule", "Chủ (anh) thích văn phong thân thiện"],
     ]);
     expect(items("Luôn xưng em với khách và gọi khách là anh/chị.")).toEqual([["rule", "Luôn xưng em với khách và gọi khách là anh/chị"]]);
     expect(items("rồi đi tham gia nhóm")).toEqual([["instruction", "đi tham gia nhóm"]]);
@@ -51,13 +51,13 @@ describe("owner memory capture", () => {
     const result = captureOwnerMessage(ctx, org.id, lan.id, { text: OWNER_1626, messageId: "m1", at });
     expect(result.stored.map((item) => item.type)).toEqual(["fact", "fact", "instruction", "instruction"]);
     const [fact] = recall(ctx, org.id, { employeeId: lan.id, text: "trang cá nhân lễ tân AI", kinds: ["semantic"] });
-    expect(fact!.memory.source).toBe(`chat:v2:m1@2026-12-10T09:26:00.000Z “${OWNER_1626}”`);
+    expect(fact!.memory.source).toBe(`chat:v3:m1@2026-12-10T09:26:00.000Z “${OWNER_1626}”`);
     const orders = recall(ctx, org.id, { employeeId: lan.id, text: "lướt cmt dạo", kinds: ["working"] });
     expect(orders[0]!.memory).toMatchObject({ key: "instruction:m1:3", content: "bạn đi lướt cmt dạo đi" });
     const block = pinnedBlock(ctx, org.id, lan.id);
-    expect(block).toContain("Chủ đã nói (thông tin):\n• Trang cá nhân của mình");
-    expect(block).toContain("• Trang cá nhân của mình là lễ tân AI\n");
-    expect(block).toContain("• Trang cá nhân của mình (lễ tân AI) cho thấy tính năng mình làm gì\n");
+    expect(block).toContain("Chủ đã nói (thông tin):\n• Trang cá nhân của chủ (anh)");
+    expect(block).toContain("• Trang cá nhân của chủ (anh) là lễ tân AI\n");
+    expect(block).toContain("• Trang cá nhân của chủ (anh) (lễ tân AI) cho thấy tính năng chủ (anh) làm gì\n");
     expect(block).toContain("Chủ đã dặn (quy tắc lâu dài):\n• (chưa có trong ghi nhớ)");
     expect(block).toMatch(/Lệnh gần nhất của chủ cho việc đang làm \(không phải quy tắc lâu dài\):\n• [^\n]*bạn đi lướt cmt dạo đi\n• [^\n]*bạn vào trang cá nhân/);
     expect(block).toContain("chưa có trong ghi nhớ\", không bịa");
@@ -71,10 +71,25 @@ describe("owner memory capture", () => {
     remember(ctx, org.id, { kind: "system", id: "owner-memory" }, { kind: "semantic", scope: "employee", ownerId: lan.id, key, content: OWNER_1626, source: "chat:m1@2026-12-10T09:26:25.704Z" });
     const result = captureOwnerMessage(ctx, org.id, lan.id, { text: OWNER_1626, messageId: "m1", at });
     expect(result.remined).toBe(1);
-    expect(result.stored[0]).toMatchObject({ key, content: "Trang cá nhân của mình là lễ tân AI", superseded: true });
+    expect(result.stored[0]).toMatchObject({ key, content: "Trang cá nhân của chủ (anh) là lễ tân AI", superseded: true });
     const history = memoryHistory(ctx, org.id, "semantic", "employee", lan.id, key);
-    expect(history.map((row) => row.content)).toEqual([OWNER_1626, "Trang cá nhân của mình là lễ tân AI"]);
+    expect(history.map((row) => row.content)).toEqual([OWNER_1626, "Trang cá nhân của chủ (anh) là lễ tân AI"]);
     expect(pinnedBlock(ctx, org.id, lan.id)).not.toContain(`• ${OWNER_1626}`);
+  });
+
+  it("re-mines entries of the previous splitter (v2) in place, instructions included, and labels recalled memories", async () => {
+    const { ctx, org, lan } = setup();
+    const sys = { kind: "system" as const, id: "owner-memory" };
+    remember(ctx, org.id, sys, { kind: "semantic", scope: "employee", ownerId: lan.id, key: "owner:m1:0", content: "Trang cá nhân của mình là lễ tân AI", source: "chat:v2:m1@2026-12-10T09:26:25.704Z “x”" });
+    remember(ctx, org.id, sys, { kind: "working", scope: "employee", ownerId: lan.id, key: "instruction:m1:3", content: "bạn đi lướt cmt dạo đi", source: "chat:v2:m1@2026-12-10T09:26:25.704Z “x”" });
+    captureOwnerMessage(ctx, org.id, lan.id, { text: OWNER_1626, messageId: "m1", at });
+    expect(memoryHistory(ctx, org.id, "semantic", "employee", lan.id, "owner:m1:0").map((row) => row.content)).toEqual(["Trang cá nhân của mình là lễ tân AI", "Trang cá nhân của chủ (anh) là lễ tân AI"]);
+    const block = pinnedBlock(ctx, org.id, lan.id);
+    expect(block.match(/bạn đi lướt cmt dạo đi/g)).toHaveLength(1);
+    const out = await callWorkforceTool(ctx, org.id, lan.id, "recall_memory", { query: "lễ tân AI lướt cmt" }) as { note: string; memories: Array<{ key: string; label: string }> };
+    expect(out.note).toContain("chưa có trong ghi nhớ");
+    expect(out.memories.find((memory) => memory.key.startsWith("instruction:"))?.label).toBe("lệnh của chủ cho việc đang làm (KHÔNG phải quy tắc lâu dài)");
+    expect(out.memories.find((memory) => memory.key === "owner:m1:0")?.label).toBe("thông tin chủ đã nói");
   });
 
   it("dedupes, supersedes on correction and keeps history", () => {

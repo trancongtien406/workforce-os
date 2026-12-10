@@ -19,7 +19,7 @@ import { WorkforceError, type Actor, type Ctx } from "./core.ts";
 import { getEmployee } from "./employees.ts";
 import { evaluate } from "./governance.ts";
 import { MEMORY_KINDS, recall, remember, type MemoryKind } from "./memory.ts";
-import { checkpointOf, writeCheckpoint } from "./owner-memory.ts";
+import { checkpointOf, memoryLabel, writeCheckpoint } from "./owner-memory.ts";
 import { addEvidence, createTask, getTask, listTasks, transitionTask, type Evidence } from "./tasks.ts";
 import type { ComputerCaller } from "../saved-steps/resolve.ts";
 import { ComputerSessionManager } from "./sessions.ts";
@@ -257,7 +257,8 @@ export async function callWorkforceTool(ctx: Ctx, orgId: string, employeeId: str
     }
     case "recall_memory": {
       const found = recall(ctx, orgId, { employeeId: employee.id, departmentId: employee.departmentId, text: String(input.query), ...(input.kinds ? { kinds: input.kinds as never } : {}), limit: (input.limit as number | undefined) ?? 8 });
-      return { memories: found.map(({ memory, score }) => ({ kind: memory.kind, scope: memory.scope, key: memory.key, content: memory.content, confidence: memory.confidence, score: Number(score.toFixed(3)) })) };
+      return { note: "Answer from these only; say \"chưa có trong ghi nhớ\" for anything not here. In the owner's words \"mình/tôi\" means the owner, not you. Keep the labels: an instruction for the work at hand is not a standing rule.",
+        memories: found.map(({ memory, score }) => ({ label: memoryLabel(memory), kind: memory.kind, scope: memory.scope, key: memory.key, content: memory.content, confidence: memory.confidence, score: Number(score.toFixed(3)) })) };
     }
     case "store_memory": {
       const memory = remember(ctx, orgId, me, { kind: input.kind as MemoryKind, scope: "employee", ownerId: employee.id, key: String(input.key), content: String(input.content), source: `chat@${new Date(ctx.clock.now()).toISOString()}` });

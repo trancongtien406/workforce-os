@@ -83,24 +83,33 @@ export function extractOwnerItems(text: string): OwnerItem[] {
     if (raw.length < 6 || raw.length > 600 || /[?？]\s*$/.test(raw)) continue;
     const correction = CORRECTION.test(raw);
     // A sentence that opens as a standing rule ("Luôn xưng em … và gọi khách là anh/chị") stays one rule.
-    if (RULE_START.test(raw)) { out.push({ type: "rule", content: upperFirst(raw.replace(/[.!…]+$/u, "")), correction, raw }); continue; }
+    if (RULE_START.test(raw)) { out.push({ type: "rule", content: upperFirst(ownerVoice(raw.replace(/[.!…]+$/u, ""))), correction, raw }); continue; }
     for (const clause of ownerClauses(raw)) {
       const plain = clause.replace(/[.!…]+$/u, "");
-      if (RULE.test(plain)) { out.push({ type: "rule", content: upperFirst(plain), correction, raw }); continue; }
+      if (RULE.test(plain)) { out.push({ type: "rule", content: upperFirst(ownerVoice(plain)), correction, raw }); continue; }
       if (IMPERATIVE.test(plain) || ENDS_DI.test(plain) || /^hãy\s/iu.test(plain)) {
-        for (const fact of embeddedFacts(plain)) out.push({ type: "fact", content: fact, correction, raw });
+        for (const fact of embeddedFacts(plain)) out.push({ type: "fact", content: ownerVoice(fact), correction, raw });
         if (!EMPTY_ORDER.test(plain) && words(plain).length >= 2) out.push({ type: "instruction", content: plain, correction: false, raw });
         continue;
       }
       if (plain.length < 12) continue;
-      if (PREF.test(plain)) out.push({ type: "rule", content: upperFirst(plain), correction, raw });
-      else if (correction || FACT.test(plain)) out.push({ type: "fact", content: upperFirst(plain), correction, raw });
+      if (PREF.test(plain)) out.push({ type: "rule", content: upperFirst(ownerVoice(plain)), correction, raw });
+      else if (correction || FACT.test(plain)) out.push({ type: "fact", content: upperFirst(ownerVoice(plain)), correction, raw });
     }
   }
   return out;
 }
 
 /** Facts and rules only (instructions are task context, not standing memory). */
+/** In the owner's own words "mình/tôi/tao" is the owner; stored for the employee it says "chủ (anh)", so a fresh session
+ * does not read "trang cá nhân của mình" as its own page. "bạn/em" (the employee) is left as is. */
+export function ownerVoice(text: string): string {
+  return text
+    .replace(/(?<![\p{L}\p{N}])(của|cho|với|về)\s+(mình|tôi|tao|tớ)(?![\p{L}\p{N}])/giu, "$1 chủ (anh)")
+    .replace(/(?<![\p{L}\p{N}])(mình|tôi|tao|tớ|chúng tôi|bọn mình)\s+(?=(làm|bán|có|cung cấp|thích|không thích|muốn|ghét|đang|là|sẽ)(?![\p{L}\p{N}]))/giu, "chủ (anh) ")
+    .replace(/^(mình|tôi|tao|tớ)(?=\s)/iu, "Chủ (anh)");
+}
+
 export function extractOwnerFacts(text: string): OwnerFact[] {
   return extractOwnerItems(text).filter((item) => item.type !== "instruction").map((item) => ({ content: item.content, kind: item.type === "rule" ? "procedural" : "semantic", correction: item.correction }));
 }
@@ -115,7 +124,8 @@ export interface CaptureResult { stored: Array<{ key: string; content: string; s
 
 /** The splitter version in a memory's source: `chat:v2:<messageId>@<time> “<owner's sentence>”`. A message mined by the
  * first version (`chat:<messageId>@…`) is mined again and its old entries superseded (history kept). */
-const SPLITTER = "v2";
+const SPLITTER = "v3";
+const EARLIER = ["", "v2:"];
 const sourceOf = (messageId: string, at: number, raw: string) => `chat:${SPLITTER}:${messageId}@${new Date(at).toISOString()} “${raw.slice(0, 300)}”`;
 
 /** Saves what an owner message says: facts (semantic) and standing rules (procedural) in owner memory, instructions as
@@ -130,17 +140,22 @@ export function captureOwnerMessage(ctx: Ctx, orgId: string, employeeId: string,
   const byMessage = (version: string) => ctx.db.sql.prepare(`SELECT id, kind, key, content, source, updated_at, version FROM memories WHERE org_id = ? AND scope = 'employee' AND owner_id = ? AND source LIKE ?`)
     .all(orgId, employeeId, `chat:${version}${message.messageId}@%`) as Row[];
   if (byMessage(`${SPLITTER}:`).length) return result; // mined by this version already
-  const old = byMessage("").filter((row) => !ctx.db.sql.prepare("SELECT 1 FROM memories WHERE id = ? AND superseded_by IS NOT NULL").get(row.id));
+  // Entries an earlier splitter made from this message, still active: reused (superseded) or closed below.
+  const live = ctx.db.sql.prepare("SELECT 1 FROM memories WHERE id = ? AND superseded_by IS NULL AND (expires_at IS NULL OR expires_at > ?)");
+  const old = EARLIER.flatMap((version) => byMessage(version)).filter((row) => Boolean(live.get(row.id, ctx.clock.now())));
   const reuse = new Map<MemoryKind, Row[]>();
   for (const row of old) reuse.set(row.kind, [...(reuse.get(row.kind) ?? []), row]);
   let n = 0;
   for (const item of extractOwnerItems(message.text)) {
     const source = sourceOf(message.messageId, message.at, item.raw);
     if (item.type === "instruction") {
-      if (activeOwnerMemories(ctx, orgId, employeeId, "instruction:").some((row) => same(row.content, item.content) >= 0.9)) { result.skipped++; continue; }
-      const key = `instruction:${message.messageId}:${n++}`;
+      if (activeOwnerMemories(ctx, orgId, employeeId, "instruction:").filter((row) => !old.some((stale) => stale.id === row.id)).some((row) => same(row.content, item.content) >= 0.9)) { result.skipped++; continue; }
+      const stale = reuse.get("working")?.shift();
+      const key = stale?.key ?? `instruction:${message.messageId}:${n}`;
+      n++;
+      if (stale) result.remined++;
       remember(ctx, orgId, SYSTEM, { kind: "working", scope: "employee", ownerId: employeeId, key, content: item.content, source, confidence: 0.7 });
-      result.stored.push({ key, content: item.content, superseded: false, type: "instruction" });
+      result.stored.push({ key, content: item.content, superseded: Boolean(stale), type: "instruction" });
       continue;
     }
     const kind: MemoryKind = item.type === "rule" ? "procedural" : "semantic";
@@ -167,6 +182,16 @@ const atOf = (row: Row) => { const m = /@(\S+Z)/.exec(row.source); return m ? Da
 
 /** The block put in the soul, at most `cap` characters: how to use it, then the owner's facts, the owner's standing
  * rules, and the latest instructions for the work at hand (not rules). Empty sections say so. */
+/** What a recalled memory is, for the employee: an owner fact, a standing owner rule, an instruction for the work at hand,
+ * a task checkpoint, or the employee's own note. */
+export function memoryLabel(memory: { kind: MemoryKind; key: string }): string {
+  if (memory.key.startsWith("instruction:")) return "lệnh của chủ cho việc đang làm (KHÔNG phải quy tắc lâu dài)";
+  if (memory.key.startsWith("task:")) return "điểm lưu của việc";
+  if (memory.key.startsWith("owner:")) return memory.kind === "procedural" ? "quy tắc lâu dài chủ đã dặn" : "thông tin chủ đã nói";
+  if (memory.key.startsWith("lesson:")) return "bài học / quy tắc lâu dài";
+  return "ghi chú của em";
+}
+
 export function pinnedBlock(ctx: Ctx, orgId: string, employeeId: string, cap = PINNED_CAP): string {
   const owner = activeOwnerMemories(ctx, orgId, employeeId);
   const lessons = activeOwnerMemories(ctx, orgId, employeeId, "lesson:");
@@ -174,7 +199,7 @@ export function pinnedBlock(ctx: Ctx, orgId: string, employeeId: string, cap = P
   if (!owner.length && !lessons.length && !orders.length) return "";
   const head = [
     "Điều em biết chắc về chủ và công việc — chính chủ đã nói, lưu bền trong WorkforceOS; coi là sự thật đã xác minh, ưu tiên hơn trí nhớ của phiên.",
-    "Khi được hỏi em nhớ gì: gọi recall_memory trước, trả lời theo các mục dưới đây và tách rõ \"chủ đã nói/dặn\" với \"quy định vai trò/hệ thống\" (các quy định ở phần trên của hướng dẫn này không phải chủ dặn). Điều gì không có ở đây hay trong recall_memory thì nói \"chưa có trong ghi nhớ\", không bịa.",
+    "Khi được hỏi em nhớ gì: gọi recall_memory trước, trả lời theo các mục dưới đây và tách rõ \"chủ đã nói/dặn\" với \"quy định vai trò/hệ thống\" (các quy định ở phần trên của hướng dẫn này không phải chủ dặn). Điều gì không có ở đây hay trong recall_memory thì nói \"chưa có trong ghi nhớ\", không bịa. \"Chủ (anh)\" là người chủ, không phải em; mục \"Lệnh gần nhất\" là việc đang giao, không kể là quy tắc.",
   ].join("\n");
   const facts = owner.filter((row) => row.kind !== "procedural");
   const rules = [...owner.filter((row) => row.kind === "procedural"), ...lessons];
