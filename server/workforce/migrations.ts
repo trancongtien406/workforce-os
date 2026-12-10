@@ -379,6 +379,22 @@ CREATE TABLE comm_settings (
 );
 `,
   },
+  {
+    version: 4,
+    name: "employee bots",
+    sql: `
+CREATE TABLE employee_bots (
+  org_id TEXT NOT NULL REFERENCES organizations(id),
+  employee_id TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  bot_id TEXT NOT NULL,
+  thread_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (org_id, employee_id),
+  UNIQUE (org_id, bot_id)
+);
+CREATE INDEX employee_bots_thread ON employee_bots(org_id, thread_id);
+`,
+  },
 ];
 
 export const ENTITY_TABLES = [

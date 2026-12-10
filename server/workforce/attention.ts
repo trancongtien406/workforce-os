@@ -42,7 +42,7 @@ export class AttentionEngine {
   accept(signal: Signal, employeeId: string): { task: TaskView; duplicate: boolean } {
     const rule = this.classify(signal);
     const priority = signal.priorityHint && PRIORITY_RANK[signal.priorityHint] > PRIORITY_RANK[rule.priority] ? signal.priorityHint : rule.priority;
-    const source = signal.kind === "message" ? "message" : signal.kind === "call" ? "call" : signal.kind === "schedule" ? "schedule" : signal.kind === "business_event" ? "business_event" : "notification";
+    const source = signal.kind === "message" ? "message" : signal.kind === "call" ? "call" : signal.kind === "schedule" ? "schedule" : signal.kind === "business_event" ? "business_event" : signal.kind === "user_request" ? "human" : "notification";
     const created = createTask(this.ctx, this.orgId, SYSTEM, {
       title: rule.title(signal).slice(0, 300), description: signal.summary, source, priority, employeeId,
       idempotencyKey: `signal:${signal.source}:${signal.kind}:${signal.key}`, ...(rule.slaMs ? { slaMs: rule.slaMs } : {}), input: { signal: { source: signal.source, kind: signal.kind, key: signal.key } },

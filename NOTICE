@@ -154,8 +154,7 @@ Copyright 2026 Tiến Trần Công and WorkforceOS contributors
 WorkforceOS is a modified version of OpenMausBot (base commit
 3d05444ccdc2ebe5362c23433fe753e4081c5317), distributed under the Apache
 License, Version 2.0. WorkforceOS adds server/workforce/, shared/workforce/,
-src/workforce/, server/routes/workforce*.ts, scripts/workforce-preview-server.ts,
-workforce-preview.html, src/workforce-preview.tsx and the WorkforceOS documents
+server/routes/workforce*.ts, scripts/import-vbb.ts, scripts/shoot.ts and the WorkforceOS documents
 in docs/, and changes the upstream files listed in docs/UPSTREAM-AUDIT.md.
 WorkforceOS is not affiliated with or endorsed by the OpenMausBot project;
 "OpenMausBot" and "MausBot" are names of that project. Nothing under

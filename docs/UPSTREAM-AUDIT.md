@@ -11,12 +11,7 @@ are the upstream project's names; WorkforceOS does not claim them.
 ## Upstream files modified
 | File | Change |
 |---|---|
-| `server/index.ts` | +1 import, +1 `ROUTES.push(createWorkforceRoutes(...))` |
-| `src/state/store.tsx` | `"workforce"` view and `showWorkforce` action |
-| `src/state/new-chat.ts` | `showWorkforce` leaves a new chat like other views |
-| `src/App.tsx` | renders `WorkforcePage` for the `workforce` view |
-| `src/components/RailFoot.tsx` | rail button "Nhân viên số" and relay of the `workforce` rail action |
-| `electron/chrome-rail.mjs`, `.d.mts`, `.node-test.mjs` | `workforce` added to `RAIL_ACTIONS` |
+| `server/index.ts` | +1 import; creates the workforce host with upstream's `store` and `ROUTES.push`es it; starts the chat bridge when a workforce database exists; `resolveAccessRequest` tries `workforceHost.resolveCard(...)` first (same hook point the access-request and lending cards use) |
 | `NOTICE`, `README.md` | attribution and a WorkforceOS section |
 
 ## Upstream modules used (unchanged)

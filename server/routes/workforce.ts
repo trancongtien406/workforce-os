@@ -6,26 +6,33 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { CreateEmployeeInput, EmployeeState, TaskState } from "../../shared/workforce/types.ts";
 import { EMPLOYEE_STATES, TASK_STATES } from "../../shared/workforce/types.ts";
-import { decideApproval, expireApprovals, listApprovals } from "../workforce/approvals.ts";
+import { decideApproval, expireApprovals, listApprovals, requestApproval } from "../workforce/approvals.ts";
 import { auditTrail, verifyAuditChain } from "../workforce/audit.ts";
 import { createLog, SYSTEM_CLOCK, WorkforceError, type Actor, type Ctx } from "../workforce/core.ts";
 import { openWorkforceDb } from "../workforce/db.ts";
 import { createEmployee, deleteEmployee, getEmployee, listEmployees, setEmployeeState } from "../workforce/employees.ts";
 import { computeMetrics } from "../workforce/metrics.ts";
-import { createOrganization, getOrganization, listOrganizations, setKillSwitch } from "../workforce/org.ts";
-import { createTask, getTask, listTasks, sweepTimeouts, taskEvents, transitionTask } from "../workforce/tasks.ts";
+import { createOrganization, getOrganization, listOrganizations, requireRoleIfPerson, setKillSwitch } from "../workforce/org.ts";
+import { addEvidence, createTask, getTask, listTasks, sweepTimeouts, taskEvents, transitionTask } from "../workforce/tasks.ts";
 import { listWorkflows, workflowStats } from "../workforce/workflow/registry.ts";
 import { identityKey, listMembers, resolveActor, setMemberRole, type AppIdentity } from "../workforce/identity.ts";
 import { getUser, USER_ROLES, type UserRole } from "../workforce/org.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { PASS, type RouteContext, type RouteHandler } from "./pass.ts";
 import { CommsHost, handleComms, syncApprovalDrafts } from "./workforce-comms.ts";
+import { ChatBridge, type BridgeStore } from "../workforce/chat-bridge.ts";
+import { getDraft, listDrafts as listCommDrafts } from "../workforce/messaging/store.ts";
+import { dispatchDraft } from "../workforce/messaging/hub.ts";
 
 export const WORKFORCE_PREFIX = "/api/workforce";
 
-export interface WorkforceRouteDeps { dataDir: string; ctx?: Ctx; orgName?: string }
+export interface WorkforceRouteDeps {
+  dataDir: string; ctx?: Ctx; orgName?: string;
+  /** Upstream's store. With it, every employee is an upstream bot you chat with, and the engines report into that chat. */
+  store?: BridgeStore;
+}
 
-export interface WorkforceHost { routes: RouteHandler; ctx(): Ctx; orgId(): string; actor(): Actor; comms: CommsHost }
+export interface WorkforceHost { routes: RouteHandler; resolveCard(threadId: string, requestId: string, behavior: string, message: unknown): { status: number; body: unknown } | null; bridge(): ChatBridge | null; ctx(): Ctx; orgId(): string; actor(): Actor; comms: CommsHost }
 
 const STATUS: Record<WorkforceError["code"], number> = { not_found: 404, forbidden: 403, invalid: 400, conflict: 409, killed: 423 };
 
@@ -34,6 +41,7 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
   let orgId = "";
   let ownerId = "";
   const comms = new CommsHost();
+  let bridge: ChatBridge | null = null;
   const boot = (): void => {
     if (orgId) return;
     if (!ctx) {
@@ -51,6 +59,22 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
       const created = createOrganization(ctx, deps.orgName ?? "Tổ chức của tôi", { name: "Chủ sở hữu" });
       orgId = created.org.id;
       ownerId = created.owner.id;
+    }
+    if (deps.store && !bridge) {
+      bridge = new ChatBridge(ctx, orgId, deps.store);
+      // A message draft waits on an approval like any other: deciding it from the chat card releases the send.
+      bridge.onApprovalDecided = (approvalId, approved) => {
+        syncApprovalDrafts(ctx!, orgId, approvalId);
+        if (!approved) return;
+        for (const draft of listCommDrafts(ctx!, orgId)) {
+          if (draft.approvalId !== approvalId || getDraft(ctx!, orgId, draft.id).status !== "approved") continue;
+          const connectionId = (ctx!.db.sql.prepare("SELECT connection_id FROM comm_conversations WHERE id = ? AND org_id = ?").get(draft.conversationId, orgId) as { connection_id: string } | undefined)?.connection_id;
+          if (!connectionId) continue;
+          void dispatchDraft(ctx!, orgId, { kind: "user", id: ownerId }, draft.id, comms.adapterFor(ctx!, orgId, connectionId)).catch((error: Error) => ctx!.log.write({ at: ctx!.clock.now(), level: "warn", event: "comms.dispatch_failed", error: error.message }));
+        }
+      };
+      bridge.attach();
+      for (const employee of listEmployees(ctx, orgId)) bridge.attachBot(employee);
     }
   };
   const actor = (): Actor => ({ kind: "user", id: ownerId });
@@ -75,7 +99,12 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
     }
     if (head === "employees") {
       if (!id && method === "GET") return json(res, 200, { employees: listEmployees(c, orgId) });
-      if (!id && method === "POST") return json(res, 201, { employee: createEmployee(c, orgId, actor(), (await body()) as unknown as CreateEmployeeInput) });
+      if (!id && method === "POST") {
+        const input = (await body()) as unknown as CreateEmployeeInput;
+        if (!bridge) return json(res, 201, { employee: createEmployee(c, orgId, actor(), input) });
+        const made = bridge.createEmployeeWithBot(actor(), input);
+        return json(res, 201, { employee: made.employee, bot: { id: made.link.botId, threadId: made.link.threadId } });
+      }
       if (id && !sub && method === "GET") return json(res, 200, { employee: getEmployee(c, orgId, id), tasks: listTasks(c, orgId, { employeeId: id, limit: 100 }) });
       if (id && !sub && method === "DELETE") { deleteEmployee(c, orgId, actor(), id); return json(res, 200, { ok: true }); }
       if (id && sub === "state" && method === "POST") {
@@ -95,6 +124,13 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
         return json(res, duplicate ? 200 : 201, { task, duplicate });
       }
       if (id && !sub && method === "GET") return json(res, 200, { task: getTask(c, orgId, id), events: taskEvents(c, orgId, id) });
+      if (id && sub === "evidence" && method === "POST") {
+        requireRoleIfPerson(c, orgId, actor(), "operator");
+        const input = await body();
+        const kinds = ["app_state", "output", "screenshot", "verification", "human_confirmation", "workflow_execution"] as const;
+        if (!kinds.includes(input.kind as never) || typeof input.summary !== "string" || !input.summary.trim()) throw new WorkforceError("invalid", "evidence needs a kind and a summary");
+        return json(res, 201, { task: addEvidence(c, orgId, id, { kind: input.kind as (typeof kinds)[number], summary: input.summary.slice(0, 500), ...(input.data === undefined ? {} : { data: input.data }) }) });
+      }
       if (id && sub === "transition" && method === "POST") {
         const input = await body();
         if (!TASK_STATES.includes(input.to as TaskState)) throw new WorkforceError("invalid", "unknown task state");
@@ -104,6 +140,13 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
     }
     if (head === "approvals") {
       if (!id && method === "GET") return json(res, 200, { approvals: listApprovals(c, orgId) });
+      if (!id && method === "POST") {
+        // A person asks for sign-off on a task's next step (an AI employee's own requests go through the Decision Engine).
+        const input = await body();
+        const taskId = typeof input.taskId === "string" ? getTask(c, orgId, input.taskId).id : undefined;
+        const approval = requestApproval(c, orgId, { ...(taskId ? { taskId } : {}), ...(typeof input.employeeId === "string" ? { employeeId: input.employeeId } : {}), action: String(input.action ?? "approval").slice(0, 80), summary: String(input.summary ?? "").slice(0, 2000), requiredRole: USER_ROLES.includes(input.requiredRole as UserRole) ? input.requiredRole as UserRole : "manager" }, actor());
+        return json(res, 201, { approval });
+      }
       if (id && sub === "decide" && method === "POST") {
         const input = await body();
         if (typeof input.approve !== "boolean") throw new WorkforceError("invalid", "approve must be true or false");
@@ -143,5 +186,5 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
       return route.json(route.res, 500, { error: "WorkforceOS could not do that." });
     }
   };
-  return { routes, ctx: () => { boot(); return ctx!; }, orgId: () => { boot(); return orgId; }, actor: () => { boot(); return actor(); }, comms };
+  return { routes, resolveCard: (threadId, requestId, behavior, message) => { boot(); return bridge?.resolveCard(threadId, requestId, behavior, message, { kind: "user", id: ownerId }) ?? null; }, bridge: () => { boot(); return bridge; }, ctx: () => { boot(); return ctx!; }, orgId: () => { boot(); return orgId; }, actor: () => { boot(); return actor(); }, comms };
 }

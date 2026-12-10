@@ -27,7 +27,7 @@ and can take over, pause, or stop everything at any time.
 | Employee/Department package manifests (JSON Schema) | `packages.ts`, `shared/workforce/schemas/` |
 | Honest metrics (unknown when unknown) | `metrics.ts` |
 | HTTP API `/api/workforce` | `server/routes/workforce.ts` |
-| Vietnamese UI: directory, create dialog, task center, approvals, metrics, kill switch | `src/workforce/` |
+| Chat-first employees: each employee is an upstream bot; work, progress, evidence and approval cards live in its chat | `server/workforce/chat-bridge.ts` |
 
 ## Principles
 1. Zero-LLM first: rules (L0) and approved workflows (L1) run before any model (L3/L4).

@@ -14,8 +14,7 @@ Based on OpenMausBot 0.1.200 (`3d05444ccdc2`).
   checkpoints, side-effect ledger, compensation and adaptive recovery; SandboxDesktop for tests.
 - Employee/Department package JSON Schemas and validator; employee package install (grants nothing).
 - Honest metrics (`unknown` when providers give no token counts).
-- `/api/workforce` HTTP API; Vietnamese UI (directory, create-employee dialog, task center, approvals, metrics, kill
-  switch) with a rail button; dev preview page and seeded preview API.
+- `/api/workforce` HTTP API. (A standalone dashboard was built first and removed in the chat-first pass below.)
 - Docs in `docs/` (product, architecture, upstream audit, engines, security, permissions, schema, state machines,
   package specs, testing, limitations) and ADRs in `docs/adr/`.
 
@@ -27,9 +26,16 @@ Based on OpenMausBot 0.1.200 (`3d05444ccdc2`).
 - App sessions mapped to WorkforceOS roles (`/me`, `/members`); operator role enforced for people moving tasks and employees.
 - IMAP email awareness source (fixture-tested).
 
+### Changed: chat-first (ADR 0007)
+- Removed the standalone "Nhân viên số" view, its rail button and tests, and reverted the upstream edits for them
+  (`App.tsx`, `RailFoot.tsx`, `store.tsx`, `new-chat.ts`, `electron/chrome-rail*`).
+- An employee is an upstream bot: `ChatBridge` creates it with `Store.createBot`, turns chat lines into tasks, and
+  reports progress, evidence, failures and escalations into the thread; approvals are fixed-option question cards
+  answered through upstream's `/respond` route. Tasks from Zalo/email surface in the assigned employee's chat.
+- New API: `POST /approvals`, `POST /tasks/:id/evidence`; migration v4 `employee_bots`.
+
 ### Added (Messaging Intelligence)
-- Communication Workspace: data (migration v3), `/api/workforce/comms`, and the "Tin nhắn" tab with honest connection
-  and control states.
+- Communication data (migration v3) and `/api/workforce/comms` with honest connection and control states.
 - Messaging policies: channels, recipients, working hours, content rules, rate limits, consent, duplicates, handoff.
 - Zalo Web Application Skill over a minimal CDP driver, fixture-tested in real Chrome; live use Requires Credentials.
 - Inbound messages flow from awareness to attention to a task. Sends are approval-required by default, re-checked,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BriefcaseBusiness, CreditCard, LifeBuoy, Megaphone, UsersRound } from "lucide-react";
+import { CreditCard, LifeBuoy, Megaphone, UsersRound } from "lucide-react";
 
 import { FEEDBACK_URL, HELP_CENTER_URL, RELEASES_URL, openExternalLink } from "@/lib/app-links";
 import { cn } from "@/lib/cn";
@@ -53,9 +53,6 @@ function FootButtons({ view }: { view: FootView }) {
       <button type="button" data-sidebar-shortcut="team-map" aria-label={mapLabel} title={mapLabel} onClick={() => railAct("team-map")} className={buttonClass()}>
         <UsersRound size={16} aria-hidden="true" />
       </button>
-      <button type="button" data-sidebar-shortcut="workforce" aria-label="Nhân viên số" title="Nhân viên số" onClick={() => railAct("workforce")} className={buttonClass()}>
-        <BriefcaseBusiness size={16} aria-hidden="true" />
-      </button>
       {plan && <button type="button" data-sidebar-shortcut="plan" aria-label={planLabel} title={planLabel} onClick={() => railAct("plan")} className={buttonClass()}>
         <CreditCard size={16} aria-hidden="true" />
         {plan.percent !== null && <UsageDial percent={plan.percent} size={28} />}
@@ -81,7 +78,7 @@ function FootButtons({ view }: { view: FootView }) {
 }
 
 /** What the foot asks the page beside it to open; main accepts only these (RAIL_ACTIONS, electron/chrome-rail.mjs). */
-type RailAction = "team-map" | "workforce" | "plan" | "announcements" | "shortcuts" | "about";
+type RailAction = "team-map" | "plan" | "announcements" | "shortcuts" | "about";
 const railAct = (action: RailAction) => void window.ogb?.rail?.act?.(action)?.catch(() => {});
 
 /** The window rail's foot, on the rail's own page: what it opens, it asks the page beside it to open (RailFootRelay), and
@@ -118,7 +115,6 @@ export function RailFootRelay() {
   const [about, setAbout] = useState(false);
   useEffect(() => window.ogb?.rail?.onAct?.((action) => {
     if (action === "team-map") dispatch({ type: "showTeamMap" });
-    else if (action === "workforce") dispatch({ type: "showWorkforce" });
     else if (action === "plan") dispatch({ type: "toggleAppSettings", open: true, section: "plan" });
     else if (action === "announcements") dispatch({ type: "showAnnouncements" });
     else if (action === "shortcuts") dispatch({ type: "toggleShortcuts", open: true });

@@ -1,6 +1,9 @@
 # Messaging Intelligence
 
-## Communication Workspace ("Tin nhắn" tab)
+## Communication Workspace (data and API; the chat is the UI)
+There is no separate screen (ADR 0007): inbound tasks, drafts waiting on approval and send results appear in the assigned
+employee's chat through the chat bridge. Approving the card releases the send.
+
 Data lives in `comm_connections`, `comm_conversations`, `comm_messages`, `comm_drafts`, `comm_sends` and `comm_settings`
 (migration v3; the older generic `conversations` and `messages` tables stay unused placeholders). Each conversation
 records its channel, customer, assigned employee, status (open, waiting_approval, waiting_customer, handed_off, closed),
