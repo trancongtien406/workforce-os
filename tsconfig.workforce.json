@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.server.json",
+  "include": ["server/workforce", "server/routes/workforce.ts", "shared/workforce"],
+  "exclude": []
+}
