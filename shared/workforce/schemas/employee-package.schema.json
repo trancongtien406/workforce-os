@@ -1,0 +1,58 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://workforceos.dev/schemas/employee-package.json",
+  "title": "WorkforceOS Employee Package manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "schemaVersion", "id", "version", "name", "publisher", "license", "role", "permissions", "integrity"],
+  "properties": {
+    "kind": { "const": "employee" },
+    "schemaVersion": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "description": { "type": "string", "maxLength": 2000 },
+    "publisher": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "license": { "type": "string", "minLength": 1, "maxLength": 60 },
+    "locale": { "type": "string", "maxLength": 20 },
+    "role": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["template", "title"],
+      "properties": {
+        "template": { "enum": ["general_assistant", "receptionist", "accountant", "sales", "blank"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "responsibilities": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 50 },
+        "skills": { "type": "array", "items": { "type": "string", "maxLength": 80 }, "maxItems": 100 }
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What the employee asks for. Install never grants these: an admin reviews and grants each one.",
+      "properties": {
+        "apps": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 50 },
+        "domains": { "type": "array", "items": { "type": "string", "maxLength": 253 }, "maxItems": 100 },
+        "folders": { "type": "array", "items": { "type": "string", "maxLength": 500 }, "maxItems": 50 },
+        "sensitiveActions": { "type": "array", "items": { "enum": ["payment", "money_transfer", "contract_signing", "customer_data_export", "data_deletion", "credential_change", "permission_change", "policy_change", "external_message", "purchase", "refund"] } }
+      }
+    },
+    "workflows": {
+      "type": "array",
+      "maxItems": 200,
+      "description": "Declarative workflow definitions. They install as drafts and must be tested and approved again in the new organization.",
+      "items": { "type": "object", "required": ["id", "name", "steps"], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "steps": { "type": "array" } } }
+    },
+    "knowledge": {
+      "type": "array",
+      "maxItems": 500,
+      "items": { "type": "object", "additionalProperties": false, "required": ["key", "content"], "properties": { "key": { "type": "string", "maxLength": 200 }, "content": { "type": "string", "maxLength": 20000 } } }
+    },
+    "evaluations": {
+      "type": "array",
+      "maxItems": 200,
+      "items": { "type": "object", "required": ["id", "workflowId", "params", "expect"], "properties": { "id": { "type": "string" }, "workflowId": { "type": "string" }, "params": { "type": "object" }, "expect": { "type": "object" } } }
+    },
+    "integrity": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://workforceos.dev/schemas/department-package.json",
+  "title": "WorkforceOS Department Package manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "schemaVersion", "id", "version", "name", "publisher", "license", "employees", "integrity"],
+  "properties": {
+    "kind": { "const": "department" },
+    "schemaVersion": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "description": { "type": "string", "maxLength": 2000 },
+    "publisher": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "license": { "type": "string", "minLength": 1, "maxLength": 60 },
+    "employees": {
+      "type": "array", "minItems": 1, "maxItems": 50,
+      "items": { "type": "object", "additionalProperties": false, "required": ["package", "version", "seat"], "properties": { "package": { "type": "string" }, "version": { "type": "string" }, "seat": { "type": "string", "maxLength": 120 } } }
+    },
+    "handoffs": {
+      "type": "array", "maxItems": 200,
+      "items": { "type": "object", "additionalProperties": false, "required": ["from", "to", "when"], "properties": { "from": { "type": "string" }, "to": { "type": "string" }, "when": { "type": "string", "maxLength": 300 } } }
+    },
+    "sharedKnowledge": {
+      "type": "array", "maxItems": 500,
+      "items": { "type": "object", "additionalProperties": false, "required": ["key", "content"], "properties": { "key": { "type": "string", "maxLength": 200 }, "content": { "type": "string", "maxLength": 20000 } } }
+    },
+    "integrity": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+  }
+}
