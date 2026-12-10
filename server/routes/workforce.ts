@@ -21,7 +21,7 @@ import type { RequestAuth } from "../request-auth.ts";
 import { PASS, type RouteContext, type RouteHandler } from "./pass.ts";
 import { CommsHost, handleComms, syncApprovalDrafts } from "./workforce-comms.ts";
 import { ChatBridge, type BridgeStore } from "../workforce/chat-bridge.ts";
-import { answerMcp, employeeForToken, WORKFORCE_MCP_PATH, type McpServerHost } from "../workforce/agent-tools.ts";
+import { answerMcp, employeeForToken, WORKFORCE_MCP_PATH, type ComputerLease, type McpServerHost, type ToolDeps } from "../workforce/agent-tools.ts";
 import { checkEmployeeInput } from "../workforce/employees.ts";
 import { bearerToken } from "../request-auth.ts";
 import { getDraft, listDrafts as listCommDrafts } from "../workforce/messaging/store.ts";
@@ -37,6 +37,8 @@ export interface WorkforceRouteDeps {
   mcp?: McpServerHost;
   /** Upstream's own send into a bot's thread, as the person who answered a card: how a decided approval gets the employee's next turn. */
   resume?: (botId: string, threadId: string, text: string, auth: RequestAuth) => void;
+  /** Opens the computer an employee's bot may drive now (upstream's gated "this computer"), for run_workflow; null when none is. */
+  computer?: (botId: string, threadId: string) => Promise<ComputerLease | null>;
 }
 
 export interface WorkforceHost { routes: RouteHandler; resolveCard(threadId: string, requestId: string, behavior: string, message: unknown, auth?: RequestAuth): { status: number; body: unknown } | null;
@@ -185,6 +187,10 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
     throw new WorkforceError("not_found", "no such WorkforceOS endpoint");
   };
 
+  const toolDeps: ToolDeps = { computer: async (employeeId) => {
+    const link = bridge?.linkFor(employeeId);
+    return link && deps.computer ? await deps.computer(link.botId, link.threadId) : null;
+  } };
   /** The employee agents' MCP endpoint (agent-tools.ts). Its bearer is the employee's own token, checked here. */
   const mcpRoute: RouteHandler = async ({ req, res, method, json, readBody }) => {
     if (method !== "POST") { res.writeHead(405, { allow: "POST" }); res.end(); return; }
@@ -193,7 +199,7 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
     if (!who || who.orgId !== orgId) return json(res, 401, { error: "not a WorkforceOS employee token" });
     const raw = await readBody(req, 256_000);
     const frames = Array.isArray(raw) ? raw : [raw];
-    const answers = (await Promise.all(frames.map((frame) => answerMcp(ctx!, who, frame as never)))).filter((answer) => answer !== undefined);
+    const answers = (await Promise.all(frames.map((frame) => answerMcp(ctx!, who, frame as never, toolDeps)))).filter((answer) => answer !== undefined);
     if (!answers.length) { res.writeHead(202); res.end(); return; }
     return json(res, 200, Array.isArray(raw) ? answers : answers[0]);
   };

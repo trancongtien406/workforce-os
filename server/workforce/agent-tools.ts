@@ -16,9 +16,13 @@ import type { UserRole } from "./org.ts";
 import { getApproval, requestApproval } from "./approvals.ts";
 import { WorkforceError, type Actor, type Ctx } from "./core.ts";
 import { getEmployee } from "./employees.ts";
+import { evaluate } from "./governance.ts";
 import { MEMORY_KINDS, recall, remember, type MemoryKind } from "./memory.ts";
 import { addEvidence, createTask, getTask, listTasks, transitionTask, type Evidence } from "./tasks.ts";
-import type { WorkflowExecutor } from "./workflow/executor.ts";
+import type { ComputerCaller } from "../saved-steps/resolve.ts";
+import { ComputerSessionManager } from "./sessions.ts";
+import { CuaComputerDriver } from "./workflow/driver.ts";
+import { WorkflowExecutor } from "./workflow/executor.ts";
 import { getWorkflow, listWorkflows } from "./workflow/registry.ts";
 
 export const WORKFORCE_MCP_PATH = "/api/internal/workforce-mcp";
@@ -157,7 +161,14 @@ export function workforceTools(): Array<{ name: WorkforceToolName; description: 
   return (Object.keys(schemas) as WorkforceToolName[]).map((name) => ({ name, description: DESCRIPTIONS[name], inputSchema: jsonSchema(name) }));
 }
 
-export interface ToolDeps { executor?: WorkflowExecutor }
+/** A computer an employee's workflow may drive now: upstream's own gated "this computer" (or a fixture in tests). */
+export interface ComputerLease { computerId: string; caller: ComputerCaller; close(): Promise<void> }
+export interface ToolDeps {
+  executor?: WorkflowExecutor;
+  /** Opens the employee's computer for one run, or null when none is ready (no desktop app, permissions missing,
+   * the bot is not set to This computer). The run goes through upstream's control gate, so a person can take over. */
+  computer?: (employeeId: string) => Promise<ComputerLease | null>;
+}
 
 const ACTIVE_FOR_TOOLS = new Set(["Offline", "Paused", "HumanControlled", "Error"]);
 
@@ -237,9 +248,23 @@ export async function callWorkforceTool(ctx: Ctx, orgId: string, employeeId: str
       const workflow = getWorkflow(ctx, orgId, String(input.workflowId));
       if (workflow.ownerEmployeeId && workflow.ownerEmployeeId !== employee.id) throw new WorkforceError("forbidden", "that workflow belongs to another employee");
       if (workflow.productionVersion === null) throw new WorkforceError("conflict", "that workflow has no approved production version");
-      if (!deps.executor) throw new WorkforceError("conflict", "no computer is attached to run workflows here (Requires a computer session)");
-      if (!employee.computerId) throw new WorkforceError("conflict", "you have no computer assigned");
-      const run = await deps.executor.start({ workflowId: workflow.id, version: workflow.productionVersion, params: input.params as Record<string, unknown>, runKey: `${employee.id}:${String(input.runKey)}`, employeeId: employee.id, computerId: employee.computerId, taskId: task.id });
+      const runInput = { workflowId: workflow.id, version: workflow.productionVersion, params: input.params as Record<string, unknown>, runKey: `${employee.id}:${String(input.runKey)}`, employeeId: employee.id, taskId: task.id };
+      let run;
+      if (deps.executor) {
+        if (!employee.computerId) throw new WorkforceError("conflict", "you have no computer assigned");
+        run = await deps.executor.start({ ...runInput, computerId: employee.computerId });
+      } else {
+        const lease = deps.computer ? await deps.computer(employee.id) : null;
+        if (!lease) throw new WorkforceError("conflict", "no computer is ready for workflows (Requires a computer session: the desktop app with This computer chosen for this bot and macOS Accessibility + Screen Recording granted)");
+        try {
+          // One computer session per run (sessions.ts): the employee holds the lease while the steps run.
+          const executor = new WorkflowExecutor({ ctx, orgId, sessions: new ComputerSessionManager(ctx, orgId), driver: () => new CuaComputerDriver(lease.caller),
+            // Each action step is checked against the employee's scope and policies (governance.ts): an app outside its
+            // allowed apps stops the run; a policy that gates the app asks a person mid-run.
+            authorize: (step) => evaluate(ctx, { orgId, employeeId: employee.id, kind: "app.use", resource: step.target.app.name ?? step.target.app.bundleId ?? "", origin: "employee_plan" }) });
+          run = await executor.start({ ...runInput, computerId: lease.computerId });
+        } finally { await lease.close().catch(() => {}); }
+      }
       if (run.status === "completed") addEvidence(ctx, orgId, task.id, { kind: "workflow_execution", summary: `Chạy quy trình “${workflow.name}” v${workflow.productionVersion}: xong`, data: { executionId: run.id } });
       return { executionId: run.id, status: run.status, error: run.error, steps: run.evidence.length };
     }

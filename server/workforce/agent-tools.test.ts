@@ -15,7 +15,10 @@ import { mcpServerServes, parseStoredMcpServer } from "../mcp-registry.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { createWorkforceRoutes, type WorkforceHost } from "../routes/workforce.ts";
 import { Store } from "../store.ts";
-import { employeeServerName, WORKFORCE_MCP_PATH } from "./agent-tools.ts";
+import { employeeServerName, WORKFORCE_MCP_PATH, type ComputerLease } from "./agent-tools.ts";
+import { approveVersion, createWorkflow, promote, recordTest } from "./workflow/registry.ts";
+import { sandboxPms } from "./workflow/sandbox-desktop.ts";
+import type { SemanticTarget, WorkflowDefinition } from "./workflow/types.ts";
 import { decideApproval, listApprovals } from "./approvals.ts";
 import { addUser } from "./org.ts";
 import { getTask, listTasks, transitionTask } from "./tasks.ts";
@@ -33,12 +36,15 @@ let store: Store;
 let host: WorkforceHost;
 const servers: Record<string, unknown> = {};
 let policyRefusal: string | undefined;
+// The computer a bot may drive now: null (no desktop app / permissions) or a fixture desktop standing in for upstream's gated "this computer".
+let fixtureComputer: (() => Promise<ComputerLease | null>) | null = null;
+const computerOpened: string[] = [];
 
 beforeAll(async () => {
   rmSync(DATA_DIR, { recursive: true, force: true });
   store = new Store(selection);
   store.seedIfEmpty();
-  host = createWorkforceRoutes({ dataDir: dir, store, mcp: { servers: () => servers, persist: (next) => { for (const key of Object.keys(servers)) delete servers[key]; Object.assign(servers, next); }, baseUrl: () => base, refusal: () => policyRefusal } });
+  host = createWorkforceRoutes({ dataDir: dir, store, mcp: { servers: () => servers, persist: (next) => { for (const key of Object.keys(servers)) delete servers[key]; Object.assign(servers, next); }, baseUrl: () => base, refusal: () => policyRefusal }, computer: async (botId) => { computerOpened.push(botId); return fixtureComputer ? await fixtureComputer() : null; } });
   server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     void host.routes({ req, res, url, path: url.pathname, method: req.method ?? "GET", auth: LOCAL, json, readBody }).then((out) => { if (typeof out === "symbol") json(res, 404, { error: "pass" }); });
@@ -49,8 +55,8 @@ beforeAll(async () => {
 });
 afterAll(() => { server.close(); rmSync(dir, { recursive: true, force: true }); });
 
-async function hire(name: string) {
-  const response = await fetch(`${base}/api/workforce/employees`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, roleTemplate: "receptionist" }) });
+async function hire(name: string, extra: Record<string, unknown> = {}) {
+  const response = await fetch(`${base}/api/workforce/employees`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, roleTemplate: "receptionist", ...extra }) });
   const body = await response.json() as { employee: { id: string }; bot: { id: string; threadId: string } };
   // Hiring makes the bot, and a bot that exists puts its employee on duty: no manual Starting -> Idle step.
   expect((await import("./employees.ts")).getEmployee(host.ctx(), host.orgId(), body.employee.id).state).toBe("Idle");
@@ -241,5 +247,61 @@ describe("WorkforceOS tools for the employee's agent", () => {
     const second = (await call("request_approval", { taskId: other, action: "post_comment", summary: `"${words}"` })).structuredContent.approvalId as string;
     decideApproval(host.ctx(), host.orgId(), second, owner, false, "không");
     expect((await call("record_external_action", { taskId: other, approvalId: second, text: words, where: "x" })).content[0]!.text).toMatch(/approval is rejected/);
+  });
+
+  it("run_workflow drives the bot's computer through a session for an approved production workflow (fixture desktop)", async () => {
+    const APP = { bundleId: "vn.sandbox.pms", name: "Mẫu PMS" };
+    const WIN = { title: "Sơ đồ phòng" };
+    const at = (role: string, label: string, form = false): SemanticTarget => ({ app: APP, window: WIN, element: { role, label, path: form ? ["AXGroup:Tìm phòng"] : [] } });
+    const definition: WorkflowDefinition = {
+      name: "Kiểm tra phòng trống", intent: "hotel.check_rooms", apps: ["Mẫu PMS"],
+      params: [{ name: "date", type: "string", required: true, pattern: "^\\d{4}-\\d{2}-\\d{2}$" }, { name: "guests", type: "string", required: true }],
+      steps: [
+        { kind: "action", id: "date", tool: "set_value", target: at("AXTextField", "Ngày đến", true), args: { value: "{{date}}" } },
+        { kind: "action", id: "guests", tool: "set_value", target: at("AXTextField", "Số khách", true), args: { value: "{{guests}}" } },
+        { kind: "action", id: "search", tool: "click", target: at("AXButton", "Tìm", true) },
+        { kind: "read", id: "rooms", target: at("AXStaticText", "Phòng trống"), into: "rooms" },
+      ],
+      outputs: [{ name: "rooms", pattern: "\\d{3}" }],
+    };
+    const ctx = host.ctx(); const orgId = host.orgId(); const owner = host.actor();
+    const wf = createWorkflow(ctx, orgId, owner, definition, "authored");
+    const hoa = await hire("Hoa-wf", { scope: { allowedApps: ["Mẫu PMS"] } });
+    const outsider = await hire("Minh-wf", { scope: { allowedApps: ["Safari"] } });
+    const { call, client } = await clientFor(hoa.entry);
+    const taskId = (await call("create_task", { title: "Xem phòng trống 20/12", requestKey: "wf-1" })).structuredContent.taskId as string;
+    // Draft workflows never run.
+    expect((await call("run_workflow", { workflowId: wf.id, params: { date: "2026-12-20", guests: "2" }, taskId, runKey: "r0" })).content[0]!.text).toMatch(/no approved production version/);
+    recordTest(ctx, orgId, wf.id, 1, { passed: true, detail: "sandbox" });
+    approveVersion(ctx, orgId, owner, wf.id, 1);
+    promote(ctx, orgId, owner, wf.id, 1);
+    // No computer ready (no desktop app or no macOS permissions): refused with what is missing, nothing ran.
+    fixtureComputer = null;
+    const none = await call("run_workflow", { workflowId: wf.id, params: { date: "2026-12-20", guests: "2" }, taskId, runKey: "r1" });
+    expect(none.isError).toBe(true);
+    expect(none.content[0]!.text).toContain("Accessibility + Screen Recording");
+    expect(computerOpened).toContain(hoa.bot.id);
+    // With the bot's computer: the steps run on it, the session is released, evidence lands on the task.
+    const desk = sandboxPms();
+    let closed = 0;
+    fixtureComputer = async () => ({ computerId: "this-computer", caller: desk, close: async () => { closed += 1; } });
+    const ran = await call("run_workflow", { workflowId: wf.id, params: { date: "2026-12-20", guests: "2" }, taskId, runKey: "r2" });
+    expect(ran.isError).toBe(false);
+    expect(ran.structuredContent).toMatchObject({ status: "completed" });
+    expect(closed).toBe(1);
+    expect(getTask(ctx, orgId, taskId).evidence.some((item) => (item as { kind: string }).kind === "workflow_execution")).toBe(true);
+    const open = ctx.db.sql.prepare("SELECT COUNT(*) AS n FROM computer_sessions WHERE org_id = ? AND computer_id = 'this-computer' AND released_at IS NULL").get(orgId) as { n: number };
+    expect(open.n).toBe(0);
+    await client.close();
+    // An employee whose scope does not allow the app is stopped by governance at the first step.
+    const other = await clientFor(outsider.entry);
+    const otherTask = (await other.call("create_task", { title: "Xem phòng", requestKey: "wf-2" })).structuredContent.taskId as string;
+    const blocked = await other.call("run_workflow", { workflowId: wf.id, params: { date: "2026-12-20", guests: "2" }, taskId: otherTask, runKey: "r3" });
+    expect(blocked.isError).toBe(false);
+    expect(blocked.structuredContent).toMatchObject({ status: "failed", steps: 0 });
+    expect(blocked.structuredContent.error).toContain("outside Minh-wf's allowed scope");
+    expect(closed).toBe(2);
+    await other.client.close();
+    fixtureComputer = null;
   });
 });
