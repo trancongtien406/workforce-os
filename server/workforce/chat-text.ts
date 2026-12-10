@@ -14,6 +14,7 @@ export const ACTION_VI: Record<string, string> = {
   payment: "Thanh toán", money_transfer: "Chuyển tiền", refund: "Hoàn tiền", contract_sign: "Ký hợp đồng", data_delete: "Xóa dữ liệu",
   permission_change: "Đổi quyền", sensitive_data_export: "Xuất dữ liệu nhạy cảm", policy_change: "Đổi chính sách",
   commitment_beyond_authority: "Cam kết vượt thẩm quyền", irreversible: "Hành động không hoàn tác được",
+  post_comment: "Đăng bình luận", post_public: "Đăng bài công khai", send_message: "Gửi tin nhắn", send_email: "Gửi email", reply_review: "Trả lời đánh giá",
 };
 export const actionVi = (action: string): string => ACTION_VI[action] ?? action.replace(/_/g, " ");
 

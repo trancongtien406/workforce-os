@@ -16,9 +16,11 @@ import type { RequestAuth } from "../request-auth.ts";
 import { createWorkforceRoutes, type WorkforceHost } from "../routes/workforce.ts";
 import { Store } from "../store.ts";
 import { employeeServerName, WORKFORCE_MCP_PATH } from "./agent-tools.ts";
-import { listApprovals } from "./approvals.ts";
+import { decideApproval, listApprovals } from "./approvals.ts";
 import { addUser } from "./org.ts";
-import { getTask, listTasks } from "./tasks.ts";
+import { getTask, listTasks, transitionTask } from "./tasks.ts";
+
+const transitionTaskTo = (taskId: string, to: "RUNNING") => { if (getTask(host.ctx(), host.orgId(), taskId).state === "WAITING_APPROVAL") transitionTask(host.ctx(), host.orgId(), taskId, to, { kind: "system", id: "t" }, "đã được duyệt"); };
 
 const selection = (): ModelSelection => ({ instanceId: "claude", model: "claude-sonnet-5" });
 const dir = mkdtempSync(join(tmpdir(), "workforce-tools-"));
@@ -80,7 +82,7 @@ describe("WorkforceOS tools for the employee's agent", () => {
     // Upstream's client lists the tools.
     const { client } = await clientFor(lan.entry);
     const listed = await client.request("tools/list", {}, AbortSignal.timeout(5_000)) as { tools: Array<{ name: string; inputSchema: { type: string } }> };
-    expect(listed.tools.map((tool) => tool.name).sort()).toEqual(["attach_evidence", "complete_task", "create_task", "fail_task", "list_my_tasks", "recall_memory", "request_approval", "run_workflow", "store_memory", "update_task"]);
+    expect(listed.tools.map((tool) => tool.name).sort()).toEqual(["attach_evidence", "check_approval", "complete_task", "create_task", "fail_task", "list_my_tasks", "recall_memory", "record_external_action", "request_approval", "run_workflow", "store_memory", "update_task"]);
     expect(listed.tools.every((tool) => tool.inputSchema.type === "object")).toBe(true);
     // The model is told how a new task moves and that request_approval does the waiting (a live Codex turn tried WAITING_EXTERNAL from QUEUED).
     const updateTool = (listed.tools as Array<{ name: string; description?: string }>).find((tool) => tool.name === "update_task")!;
@@ -200,5 +202,44 @@ describe("WorkforceOS tools for the employee's agent", () => {
     expect(getTask(ctx, org, taskId).state).toBe("RUNNING");
     expect(listTasks(ctx, org, { employeeId: lan.employee.id })).toHaveLength(1);
     await client.close();
+  });
+
+  it("an outside action (a comment) is done only under its own approval, with the approved words, and recorded before the task is done", async () => {
+    const lan = await hire("Thu");
+    const { call } = await clientFor(lan.entry);
+    const owner = host.actor();
+    const taskId = (await call("create_task", { title: "Bình luận một bài trên Facebook" })).structuredContent.taskId as string;
+    await call("update_task", { taskId, state: "RUNNING", reason: "mở Safari" });
+    await call("attach_evidence", { taskId, kind: "screenshot", summary: "Bảng tin Facebook trong Safari" });
+    const words = "Chúc mừng khai trương, chúc quán đông khách!";
+    const asked = await call("request_approval", { taskId, action: "post_comment", summary: `Bài của Quán Cà Phê Thử (https://facebook.com/test/posts/1): "${words}"` });
+    // A comment always needs a manager, and the card says what it is in Vietnamese.
+    expect(asked.structuredContent).toMatchObject({ requiredRole: "manager", status: "pending" });
+    const approvalId = asked.structuredContent.approvalId as string;
+    expect(store.messagesFor(lan.bot.threadId).find((line) => line.card?.requestId === `wf-apr-${approvalId}`)?.card?.title).toBe("Cần duyệt: Đăng bình luận");
+    // Before approval: not approved, nothing can be recorded, and the task cannot be called done.
+    expect((await call("check_approval", { taskId, approvalId })).structuredContent).toMatchObject({ status: "pending", approvedSummary: null });
+    const early = await call("record_external_action", { taskId, approvalId, text: words, where: "Quán Cà Phê Thử" });
+    expect(early.isError).toBe(true);
+    expect(early.content[0]!.text).toMatch(/approved approval first/);
+    expect((await call("complete_task", { taskId, summary: "Đã bình luận" })).content[0]!.text).toMatch(/still waits for approval/);
+    decideApproval(host.ctx(), host.orgId(), approvalId, owner, true, "ok");
+    transitionTaskTo(taskId, "RUNNING");
+    expect((await call("check_approval", { taskId, approvalId })).structuredContent).toMatchObject({ status: "approved" });
+    // Approved, but done without recording it: refused. Other words than the approved ones: refused.
+    expect((await call("complete_task", { taskId, summary: "Đã bình luận" })).content[0]!.text).toMatch(/no approved outside action was recorded/);
+    expect((await call("record_external_action", { taskId, approvalId, text: "Quán dở lắm", where: "Quán Cà Phê Thử" })).content[0]!.text).toMatch(/not the text that was approved/);
+    // The approved words (whitespace aside) are recorded once; a second use of the same approval is refused.
+    expect((await call("record_external_action", { taskId, approvalId, text: `  ${words.replace(" ", "  ")} `, where: "https://facebook.com/test/posts/1", screenshot: "comment-posted.png" })).isError).toBe(false);
+    expect((await call("record_external_action", { taskId, approvalId, text: words, where: "x" })).content[0]!.text).toMatch(/already used once/);
+    expect((await call("complete_task", { taskId, summary: "Đã đăng bình luận đã duyệt" })).structuredContent.task).toMatchObject({ state: "COMPLETED" });
+    // Another employee's or another task's approval never counts.
+    const other = (await call("create_task", { title: "Bình luận bài khác" })).structuredContent.taskId as string;
+    expect((await call("record_external_action", { taskId: other, approvalId, text: words, where: "x" })).content[0]!.text).toMatch(/not for this task/);
+    // Declined: nothing may be recorded.
+    await call("update_task", { taskId: other, state: "RUNNING", reason: "soạn" });
+    const second = (await call("request_approval", { taskId: other, action: "post_comment", summary: `"${words}"` })).structuredContent.approvalId as string;
+    decideApproval(host.ctx(), host.orgId(), second, owner, false, "không");
+    expect((await call("record_external_action", { taskId: other, approvalId: second, text: words, where: "x" })).content[0]!.text).toMatch(/approval is rejected/);
   });
 });

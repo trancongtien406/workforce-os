@@ -13,7 +13,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { EmployeeView, SensitiveAction, TaskState } from "../../shared/workforce/types.ts";
 import type { UserRole } from "./org.ts";
-import { requestApproval } from "./approvals.ts";
+import { getApproval, requestApproval } from "./approvals.ts";
 import { WorkforceError, type Actor, type Ctx } from "./core.ts";
 import { getEmployee } from "./employees.ts";
 import { MEMORY_KINDS, recall, remember, type MemoryKind } from "./memory.ts";
@@ -104,7 +104,17 @@ const AGENT_MEMORY_KINDS = MEMORY_KINDS.filter((kind) => kind !== "organizationa
 /** The role an approval needs is the platform's call, never the model's. */
 const ADMIN_ACTIONS: ReadonlySet<string> = new Set<SensitiveAction>(["permission_change", "policy_change", "data_delete", "sensitive_data_export"]);
 const MANAGER_ACTIONS: ReadonlySet<string> = new Set<SensitiveAction>(["payment", "money_transfer", "refund", "contract_sign", "commitment_beyond_authority", "irreversible"]);
-export const requiredRoleFor = (action: string): UserRole => ADMIN_ACTIONS.has(action) ? "admin" : MANAGER_ACTIONS.has(action) ? "manager" : "operator";
+/** Actions that put words in public or in front of someone outside (a comment, a post, a message, an email). They always
+ * need an approved approval for that task, the words sent are the words approved, and the act is recorded. */
+export const EXTERNAL_ACTIONS: ReadonlySet<string> = new Set(["post_comment", "post_public", "send_message", "send_email", "reply_review"]);
+export const requiredRoleFor = (action: string): UserRole => ADMIN_ACTIONS.has(action) ? "admin" : MANAGER_ACTIONS.has(action) || EXTERNAL_ACTIONS.has(action) ? "manager" : "operator";
+const squash = (text: string): string => text.normalize("NFC").replace(/\s+/g, " ").trim();
+/** The task's approvals for outside actions, newest first. */
+const externalApprovals = (ctx: Ctx, orgId: string, taskId: string) =>
+  (ctx.db.sql.prepare("SELECT id FROM approvals WHERE org_id = ? AND task_id = ? ORDER BY requested_at DESC").all(orgId, taskId) as Array<{ id: string }>)
+    .map((row) => getApproval(ctx, orgId, row.id)).filter((approval) => EXTERNAL_ACTIONS.has(approval.action));
+const recordedExternal = (task: { evidence: unknown[] }): Array<{ approvalId: string }> =>
+  task.evidence.map((item) => (item as { data?: { externalAction?: { approvalId?: string } } }).data?.externalAction).filter((item): item is { approvalId: string } => Boolean(item?.approvalId));
 
 const schemas = {
   create_task: z.object({ title: z.string().trim().min(1).max(300), description: z.string().max(12_000).optional(), priority: z.enum(["low", "normal", "high", "urgent"]).optional(), requestKey: z.string().min(1).max(200).optional() }).strict(),
@@ -117,6 +127,8 @@ const schemas = {
   store_memory: z.object({ kind: z.enum(AGENT_MEMORY_KINDS as [typeof AGENT_MEMORY_KINDS[number], ...typeof AGENT_MEMORY_KINDS]), key: z.string().trim().min(1).max(200), content: z.string().trim().min(1).max(8000) }).strict(),
   run_workflow: z.object({ workflowId: z.string().min(1), params: z.record(z.string(), z.unknown()).default({}), taskId: z.string().min(1), runKey: z.string().min(1).max(200) }).strict(),
   list_my_tasks: z.object({}).strict(),
+  check_approval: z.object({ taskId: z.string().min(1), approvalId: z.string().min(1) }).strict(),
+  record_external_action: z.object({ taskId: z.string().min(1), approvalId: z.string().min(1), text: z.string().trim().min(1).max(1000), where: z.string().trim().min(1).max(500), screenshot: z.string().trim().max(2000).optional() }).strict(),
 } as const;
 export type WorkforceToolName = keyof typeof schemas;
 
@@ -127,6 +139,8 @@ const DESCRIPTIONS: Record<WorkforceToolName, string> = {
   attach_evidence: "Attach evidence (what you observed or produced) to one of your tasks.",
   complete_task: "Finish one of your tasks. Requires evidence (attached before or passed here); a claim without evidence is refused.",
   fail_task: "Mark one of your tasks failed, with the reason.",
+  check_approval: "Check whether an approval you asked for on your task is approved. Call it right before an approved outside action (posting, commenting, sending); act only when status is approved, with the exact text in approvedSummary.",
+  record_external_action: "After you did an approved outside action (post_comment, post_public, send_message, send_email, reply_review), record it: the approval id, the exact text you sent (must be the approved text) and where (author + link). Refused without an approved approval of this task.",
   recall_memory: "Search what you, your department and the organization remember.",
   store_memory: "Remember something in your own memory (not the organization's).",
   run_workflow: "Run a workflow that people approved for production, for one of your tasks. Draft or tested versions are refused.",
@@ -192,6 +206,12 @@ export async function callWorkforceTool(ctx: Ctx, orgId: string, employeeId: str
     case "complete_task": {
       const task = mine(input.taskId);
       if (task.evidence.length === 0 && (input.evidence as unknown[]).length === 0) throw new WorkforceError("invalid", "attach evidence first (what you observed or produced); a summary alone is not evidence");
+      // An outside action asked for on this task must have been approved and recorded (record_external_action) before it is done.
+      const outside = externalApprovals(ctx, orgId, task.id);
+      if (outside.some((approval) => approval.status === "pending")) throw new WorkforceError("conflict", "an outside action on this task still waits for approval");
+      if (outside.length > 0 && !outside.some((approval) => approval.status === "approved" && recordedExternal(task).some((item) => item.approvalId === approval.id))) {
+        throw new WorkforceError("conflict", "no approved outside action was recorded on this task: call record_external_action after doing it, or fail_task");
+      }
       for (const item of input.evidence as Array<Record<string, unknown>>) addEvidence(ctx, orgId, task.id, evidenceOf(item));
       addEvidence(ctx, orgId, task.id, { kind: "output", summary: String(input.summary) });
       let state = getTask(ctx, orgId, task.id).state;
@@ -222,6 +242,26 @@ export async function callWorkforceTool(ctx: Ctx, orgId: string, employeeId: str
       const run = await deps.executor.start({ workflowId: workflow.id, version: workflow.productionVersion, params: input.params as Record<string, unknown>, runKey: `${employee.id}:${String(input.runKey)}`, employeeId: employee.id, computerId: employee.computerId, taskId: task.id });
       if (run.status === "completed") addEvidence(ctx, orgId, task.id, { kind: "workflow_execution", summary: `Chạy quy trình “${workflow.name}” v${workflow.productionVersion}: xong`, data: { executionId: run.id } });
       return { executionId: run.id, status: run.status, error: run.error, steps: run.evidence.length };
+    }
+    case "check_approval": {
+      const task = mine(input.taskId);
+      const approval = getApproval(ctx, orgId, String(input.approvalId));
+      if (approval.taskId !== task.id) throw new WorkforceError("forbidden", "that approval is not for this task");
+      return { approvalId: approval.id, action: approval.action, status: approval.status, approvedSummary: approval.status === "approved" ? approval.summary : null,
+        note: approval.status === "approved" ? "Approved: do exactly what the summary says, with the exact text it quotes, then record_external_action." : "Not approved: do not act." };
+    }
+    case "record_external_action": {
+      // Governance: an outside act is recorded only under an approved approval of this task, with the words that were approved.
+      const task = mine(input.taskId);
+      const approval = getApproval(ctx, orgId, String(input.approvalId));
+      if (approval.taskId !== task.id) throw new WorkforceError("forbidden", "that approval is not for this task");
+      if (!EXTERNAL_ACTIONS.has(approval.action)) throw new WorkforceError("invalid", `${approval.action} is not an outside action`);
+      if (approval.status !== "approved") throw new WorkforceError("forbidden", `approval is ${approval.status}: an outside action needs an approved approval first`);
+      if (!squash(approval.summary).includes(squash(String(input.text)))) throw new WorkforceError("forbidden", "the text sent is not the text that was approved; ask again with request_approval");
+      if (recordedExternal(task).some((item) => item.approvalId === approval.id)) throw new WorkforceError("conflict", "this approval was already used once; one approval covers one outside action");
+      const recorded = addEvidence(ctx, orgId, task.id, { kind: "app_state", summary: `${approval.action} tại ${String(input.where)}: “${String(input.text)}”`,
+        data: { externalAction: { approvalId: approval.id, action: approval.action, where: String(input.where), text: String(input.text) }, ...(input.screenshot ? { screenshot: String(input.screenshot) } : {}) } });
+      return { task: brief(recorded) };
     }
     case "list_my_tasks": {
       return { tasks: listTasks(ctx, orgId, { employeeId: employee.id, limit: 50 }).filter((task) => !["COMPLETED", "FAILED", "CANCELLED"].includes(task.state)).map(brief), workflows: listWorkflows(ctx, orgId).filter((wf) => wf.productionVersion !== null && (!wf.ownerEmployeeId || wf.ownerEmployeeId === employee.id)).map((wf) => ({ id: wf.id, name: wf.name, intent: wf.intent })) };

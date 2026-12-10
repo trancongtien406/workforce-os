@@ -154,6 +154,7 @@ describe("chat-first employees", () => {
 
   it("approval wording is Vietnamese: the action, the summary and who may decide", () => {
     expect(actionVi("refund")).toBe("Hoàn tiền");
+    expect(actionVi("post_comment")).toBe("Đăng bình luận");
     expect(actionVi("send_bulk_email")).toBe("send bulk email");
     expect(roleVi("manager")).toBe("quản lý");
     expect(approvalQuestion({ action: "payment", summary: "Thanh toán 2.000.000đ tiền điện", requiredRole: "manager" }))

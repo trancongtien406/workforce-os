@@ -67,6 +67,10 @@ describe("New bot with a WorkforceOS role", () => {
     expect(soul).toContain("Kế toán");
     expect(soul).toContain("create_task");
     expect(soul).toContain("request_approval");
+    // Outside actions (a comment, a post) are drafted, approved with the exact words, then done and recorded; no CAPTCHA bypass.
+    expect(soul).toContain("post_comment");
+    expect(soul).toContain("record_external_action");
+    expect(soul).toContain("Không vượt CAPTCHA");
     // Its bot exists, so the employee is on duty: a fresh employee is Offline and its tools would refuse all work.
     expect(employee.state).toBe("Idle");
   });
