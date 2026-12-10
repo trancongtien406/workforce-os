@@ -1,7 +1,7 @@
 // Dev helper for PR screenshots: loads a URL in headless Chrome over DevTools and saves a PNG after the app has settled.
 // node --experimental-strip-types scripts/shoot.ts <url> <out.png> [waitMs] [click1|click2...]
 import { spawn } from "node:child_process";
-import { mkdtempSync, existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CdpPage } from "../server/workforce/messaging/zalo/cdp.ts";
