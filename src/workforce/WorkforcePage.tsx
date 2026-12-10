@@ -54,10 +54,10 @@ export function WorkforceView({ data, tab, onTab, onCreateOpen, actions }: {
   );
 }
 
-export function WorkforcePage() {
+export function WorkforcePage({ initialTab = "employees" }: { initialTab?: "employees" | "tasks" } = {}) {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"employees" | "tasks">("employees");
+  const [tab, setTab] = useState<"employees" | "tasks">(initialTab);
   const [creating, setCreating] = useState(false);
   const load = useCallback(async () => {
     try {

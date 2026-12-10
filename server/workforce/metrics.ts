@@ -28,6 +28,8 @@ export function computeMetrics(ctx: Ctx, orgId: string): MetricsView {
     byTask.set(id, entry);
   }
   const done = [...completed].map((id) => byTask.get(id) ?? { calls: 0, tokens: 0, known: false, reused: false, human: false });
+  // Only completed tasks with usage records say anything about model use; a task with none is unknown, not zero.
+  const measuredDone = [...completed].filter((id) => byTask.has(id)).map((id) => byTask.get(id)!);
   const measured = [...byTask.values()];
   const tokensKnown = done.length > 0 && done.every((entry) => entry.known);
   const llmCalls = measured.reduce((sum, entry) => sum + entry.calls, 0);
@@ -39,7 +41,7 @@ export function computeMetrics(ctx: Ctx, orgId: string): MetricsView {
     tokensKnown,
     tokensPerSuccessfulTask: tokensKnown ? done.reduce((sum, entry) => sum + entry.tokens, 0) / done.length : null,
     llmCallsPerTask: measured.length ? llmCalls / measured.length : null,
-    zeroLlmCompletionRate: done.length ? done.filter((entry) => entry.calls === 0 && entry.known).length / done.length : null,
+    zeroLlmCompletionRate: measuredDone.length ? measuredDone.filter((entry) => entry.calls === 0).length / measuredDone.length : null,
     workflowReuseRate: measured.length ? measured.filter((entry) => entry.reused).length / measured.length : null,
     humanInterventionRate: measured.length ? measured.filter((entry) => entry.human).length / measured.length : null,
   };
