@@ -15,6 +15,8 @@ import wave
 from datetime import datetime
 from pathlib import Path
 
+from zalo_call.answer import choose_answer
+
 RATE = 16000
 DEFAULT_TEXT = ("Xin chào, đây là cuộc gọi thử nghiệm trợ lý AI của anh Tiến. "
                 "Em là trợ lý AI tự động, không phải người thật. Đây chỉ là đoạn ghi âm thử, cảm ơn anh chị.")
@@ -208,6 +210,21 @@ async def audio_state(home: Path) -> dict | None:
     return None
 
 
+RING_QUIET_S = 8.0      # a ring episode ends only after this long without the dialog or the ringtone
+RING_RETRY_S = 1.0      # frames can be empty in the first instant; look again, but never press twice
+RING_MAX_ATTEMPTS = 4
+
+
+def _json_lines(text: str) -> list[dict]:
+    events = []
+    for line in text.splitlines():
+        try:
+            events.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return events
+
+
 async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool, stop: asyncio.Event) -> None:
     """Armed mode: watch the Zalo call window (AX); when a call is connected, play the clip and record until it ends.
     Presses Answer on an incoming call only when answer=True (the in-app switch)."""
@@ -218,21 +235,58 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
     call_stop: asyncio.Event | None = None
     running: asyncio.Task | None = None
 
+    async def zalo_ax(*args: str) -> tuple[str, int | None]:
+        proc = await asyncio.create_subprocess_exec(str(home / "bin" / "zalo-ax"), *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(), 10)
+        except asyncio.TimeoutError:
+            proc.kill(); return "", None
+        return out.decode(errors="replace"), proc.returncode
+
+    async def try_answer() -> None:
+        """One evidence-based attempt to press Answer (zalo_call/answer.py). Never presses an unlabeled button by order; never twice per ring."""
+        ring["attempts"] += 1; ring["last_attempt"] = time.monotonic()
+        out, code = await zalo_ax("candidates")
+        snapshot = next((e for e in (_json_lines(out)) if e.get("event") == "answer_candidates"), None)
+        if snapshot is None:
+            log("ax", "answer_unavailable", reason="zalo-ax candidates gave nothing (Accessibility not granted to the app, or no ZaloCall window)", returncode=code, attempt=ring["attempts"])
+            return
+        verdict = choose_answer(snapshot)
+        log("ax", "answer_decision", decision=verdict["decision"], reason=verdict["reason"], considered=verdict["considered"], attempt=ring["attempts"])
+        if verdict["decision"] != "press":
+            if verdict["decision"] == "ambiguous":
+                log("ax", "answer_ambiguous", reason=verdict["reason"], note="nothing pressed; answer in Zalo yourself. The frames above show which element is which.")
+            return
+        element = verdict["element"]; frame = element.get("frame") or {}
+        window_index = next((w["index"] for w in snapshot["windows"] if element in w.get("elements", [])), 0)
+        path = ".".join(str(n) for n in [window_index] + list(element["path"]))
+        args = ["press-path", path, "--role", element["role"]]
+        if frame:
+            args += ["--frame", ",".join(str(round(frame[k], 1)) for k in "xywh")]
+        ring["pressed_at"] = time.monotonic()   # one press per ring, whatever the result
+        out, code = await zalo_ax(*args)
+        log("ax", "answer_pressed", path=path, role=element["role"], frame=frame, reason=verdict["reason"], result=out.strip()[:300], returncode=code,
+            note="then waiting for the call to connect (ZaloCall mic open) before playing the clip")
+
     async def on_state(state: str) -> None:
         nonlocal call_stop, running
         if state in ("incoming", "ringing"):
-            if ring["answered"]:
+            ring["last_seen"] = time.monotonic()
+            if not ring["logged"]:
+                ring["logged"] = True
+                log("watch", "ringing", source=ring.get("source"), auto_answer=answer)
+            if ring["pressed_at"] is not None:
+                return   # one press per ring; wait for the connected state
+            if not answer:
+                if not ring["skipped"]:
+                    ring["skipped"] = True; log("ax", "answer_skipped", reason="auto-answer switch is off; answer in Zalo yourself")
                 return
-            ring["answered"] = True
-            log("watch", "ringing", source=ring.get("source"), auto_answer=answer)
-            if answer:
-                proc = await asyncio.create_subprocess_exec(str(home / "bin" / "zalo-ax"), "press", "answer", "--dump-dir", str(home / "logs"),
-                                                            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-                out, _ = await proc.communicate()
-                log("ax", "answer_pressed", result=out.decode(errors="replace").strip()[:300], returncode=proc.returncode)
-            else:
-                log("ax", "answer_skipped", reason="auto-answer switch is off; answer in Zalo yourself")
+            if ring["attempts"] < RING_MAX_ATTEMPTS and time.monotonic() - ring["last_attempt"] >= RING_RETRY_S:
+                await try_answer()
         elif state == "in_call" and (running is None or running.done()):
+            if not audio_call["on"]:
+                log("watch", "in_call_waiting_for_mic", reason="the clip plays only once the ZaloCall mic is open (audio fallback decides)")
+                return
             call_stop = asyncio.Event()
             await asyncio.sleep(0.8)  # let Zalo open the audio path
             running = asyncio.create_task(play_and_record(home, clip, settings, log, record_tail_s=3600, stop=call_stop))
@@ -242,7 +296,11 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
             log("watch", "call_ended", state=state); call_stop.set()
 
     audio_call = {"on": False}
-    ring: dict = {"answered": False, "source": "ax"}
+    ring: dict = {"source": "ax", "logged": False, "skipped": False, "pressed_at": None, "attempts": 0, "last_attempt": 0.0, "last_seen": 0.0}
+
+    def ring_over() -> None:
+        log("watch", "ring_over", pressed=ring["pressed_at"] is not None, attempts=ring["attempts"])
+        ring.update({"logged": False, "skipped": False, "pressed_at": None, "attempts": 0, "last_attempt": 0.0, "last_seen": 0.0})
 
     async def watch_audio() -> None:
         """Audio fallback: the call helper (com.vng.zalo.zalocall) playing or recording audio means a call is connected,
@@ -253,12 +311,13 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
             kind = (state or {}).get("audio_call", "idle")
             active = kind == "connected"
             hits = hits + 1 if active else 0
-            if kind == "ringing" and not ring["answered"]:
-                ring["source"] = "audio (ringtone playing, mic closed)"
-                log("audio", "ringing", zalo_processes=state.get("zalo_processes"))
+            if kind == "ringing":
+                if not ring["logged"]:
+                    ring["source"] = "audio (ringtone playing, mic closed)"
+                    log("audio", "ringing", zalo_processes=state.get("zalo_processes"))
                 await on_state("ringing")
-            elif kind == "idle" and not audio_call["on"]:
-                ring["answered"] = False
+            elif ring["logged"] and not audio_call["on"] and kind != "connected" and time.monotonic() - ring["last_seen"] > RING_QUIET_S:
+                ring_over()   # a ring ends only after the dialog and the ringtone have both been gone for a while
             if hits >= 2 and not audio_call["on"]:
                 audio_call["on"] = True
                 log("audio", "call_active", source="zalo-tap --audio-state", zalo_processes=state.get("zalo_processes"), blackhole_in_use=state.get("blackhole_in_use"))
@@ -277,7 +336,7 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
             if not line:
                 # Seen Dec 10 23:18: launchd's zalo-ax was not Accessibility-trusted, exited, and was never restarted.
                 code = await ax.wait()
-                log("ax", "reader_exited", returncode=code, note="retrying in 15 s; if this repeats, Accessibility is not granted to the app (use "Cấp quyền" in the Zalo call section; the audio fallback still works)")
+                log("ax", "reader_exited", returncode=code, note="retrying in 15 s; if this repeats, Accessibility is not granted to the app (use “Cấp quyền” in the Zalo call section; the audio fallback still works)")
                 await asyncio.sleep(15)
                 ax = await asyncio.create_subprocess_exec(str(home / "bin" / "zalo-ax"), *ax_args,
                                                           stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
@@ -286,8 +345,6 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
                 event = json.loads(line.decode(errors="replace"))
             except json.JSONDecodeError:
                 continue
-            if event.get("event") == "call_state" and event.get("state") in ("idle", "ended"):
-                ring["answered"] = False
             log("ax", event.get("event", "line"), **{k: v for k, v in event.items() if k not in ("ts", "stage", "event")})
             if event.get("event") == "call_state":
                 await on_state(str(event.get("state")))

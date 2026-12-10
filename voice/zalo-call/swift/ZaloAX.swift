@@ -42,6 +42,13 @@ func children(_ element: AXUIElement) -> [AXUIElement] { (attr(element, kAXChild
 
 struct Node { let element: AXUIElement; let role: String; let label: String; let window: String
   var subrole = "", actions: [String] = [], identifier = "", depth = 0 }
+/** x,y,w,h in screen points, from AXPosition and AXSize; nil when the element has none. */
+func frameOf(_ element: AXUIElement) -> [String: Double]? {
+  var point = CGPoint.zero, size = CGSize.zero
+  guard let p = attr(element, kAXPositionAttribute), CFGetTypeID(p) == AXValueGetTypeID(), AXValueGetValue(p as! AXValue, .cgPoint, &point),
+        let q = attr(element, kAXSizeAttribute), CFGetTypeID(q) == AXValueGetTypeID(), AXValueGetValue(q as! AXValue, .cgSize, &size) else { return nil }
+  return ["x": Double(point.x), "y": Double(point.y), "w": Double(size.width), "h": Double(size.height)]
+}
 func actionNames(_ element: AXUIElement) -> [String] { var names: CFArray?; AXUIElementCopyActionNames(element, &names); return (names as? [String]) ?? [] }
 func walk(_ element: AXUIElement, window: String, depth: Int, limit: Int, into nodes: inout [Node]) {
   if nodes.count > 4000 { return }
@@ -107,6 +114,7 @@ func describe(_ element: AXUIElement, depth: Int, limit: Int) -> [String: Any] {
     "identifier": (attr(element, "AXIdentifier") as? String) ?? "", "roleDescription": (attr(element, kAXRoleDescriptionAttribute) as? String) ?? "",
     "actions": actionNames(element), "enabled": (attr(element, kAXEnabledAttribute) as? Bool) ?? true]
   var names: CFArray?; AXUIElementCopyAttributeNames(element, &names); out["attributes"] = (names as? [String]) ?? []
+  if let frame = frameOf(element) { out["frame"] = frame }
   if let button = attr(element, "AXDefaultButton"), CFGetTypeID(button) == AXUIElementGetTypeID() { out["defaultButton"] = describe(button as! AXUIElement, depth: depth + 1, limit: 0) }
   if let button = attr(element, "AXCancelButton"), CFGetTypeID(button) == AXUIElementGetTypeID() { out["cancelButton"] = describe(button as! AXUIElement, depth: depth + 1, limit: 0) }
   if depth < limit { out["children"] = children(element).map { describe($0, depth: depth + 1, limit: limit) } }
@@ -234,6 +242,55 @@ case "watch":
     }
     Thread.sleep(forTimeInterval: interval)
   }
+case "candidates":
+  // The ring dialog as data for the selector in zalo_call/answer.py: each ZaloCall window with its frame, and every element
+  // (path = child indexes from the window) with role, label, actions, frame, enabled, value. Nothing is pressed.
+  var wins: [[String: Any]] = []
+  var index = 0
+  for (running, bundle) in zaloApps() where bundle.hasSuffix("zalocall") {
+    let app = AXUIElementCreateApplication(running.processIdentifier)
+    for w in windows(of: app) {
+      var elements: [[String: Any]] = []
+      func visit(_ e: AXUIElement, _ path: [Int]) {
+        if elements.count > 300 { return }
+        var item: [String: Any] = ["path": path, "role": (attr(e, kAXRoleAttribute) as? String) ?? "", "subrole": (attr(e, kAXSubroleAttribute) as? String) ?? "",
+          "label": text(e), "actions": actionNames(e), "enabled": (attr(e, kAXEnabledAttribute) as? Bool) ?? true,
+          "value": String(describing: attr(e, kAXValueAttribute) ?? "" as AnyObject).prefix(40).description]
+        if let f = frameOf(e) { item["frame"] = f }
+        elements.append(item)
+        for (i, c) in children(e).enumerated() { visit(c, path + [i]) }
+      }
+      visit(w, [])
+      wins.append(["index": index, "bundle": bundle, "subrole": (attr(w, kAXSubroleAttribute) as? String) ?? "", "frame": frameOf(w) ?? [:], "elements": elements])
+      index += 1
+    }
+  }
+  emit("answer_candidates", ["windows": wins])
+case "press-path":
+  // press-path <window>.<child>.<child>... --role AXCheckBox --frame x,y,w,h : presses that element only if it is still the same role and frame.
+  guard argv.count > 1 else { emit("error", ["message": "press-path <w.c.c> --role R --frame x,y,w,h"]); exit(1) }
+  let path = argv[1].split(separator: ".").compactMap { Int($0) }
+  func argValue(_ name: String) -> String? { if let i = argv.firstIndex(of: name), i + 1 < argv.count { return argv[i + 1] }; return nil }
+  var all: [AXUIElement] = []
+  for (running, bundle) in zaloApps() where bundle.hasSuffix("zalocall") { all += windows(of: AXUIElementCreateApplication(running.processIdentifier)) }
+  guard let first = path.first, first < all.count else { emit("press", ["ok": false, "reason": "window gone"]); exit(4) }
+  var target = all[first]
+  for i in path.dropFirst() {
+    let kids = children(target)
+    guard i < kids.count else { emit("press", ["ok": false, "reason": "path no longer exists"]); exit(4) }
+    target = kids[i]
+  }
+  let role = (attr(target, kAXRoleAttribute) as? String) ?? ""
+  if let expected = argValue("--role"), expected != role { emit("press", ["ok": false, "reason": "role changed", "expected": expected, "found": role]); exit(5) }
+  if let spec = argValue("--frame") {
+    let want = spec.split(separator: ",").compactMap { Double($0) }
+    guard want.count == 4, let f = frameOf(target), abs(f["x"]! - want[0]) <= 3, abs(f["y"]! - want[1]) <= 3, abs(f["w"]! - want[2]) <= 3, abs(f["h"]! - want[3]) <= 3 else {
+      emit("press", ["ok": false, "reason": "frame changed", "expected": spec, "found": frameOf(target) ?? [:]]); exit(5)
+    }
+  }
+  let result = AXUIElementPerformAction(target, kAXPressAction as CFString)
+  emit("press", ["button": "answer", "kind": "path", "path": argv[1], "role": role, "ok": result == .success, "ax_error": Int(result.rawValue)])
+  if result != .success { exit(4) }
 case "press-text":
   // Presses the clickable element whose text is exactly <label> (e.g. a settings dropdown value), walking up to 4 parents.
   let want = argv.count > 1 ? argv[1] : ""
@@ -265,20 +322,11 @@ case "press":
   let helper = nodes.filter { matches($0.window, ["zalocall"]) }
   func pressable(_ node: Node) -> Bool { node.actions.contains(kAXPressAction as String) }
   func labelHit(_ node: Node) -> Bool { matches(node.label, words) && !(which == "answer" && matches(node.label, NOT_ANSWER_WORDS)) }
-  // Every candidate is logged: label/description/help match, then the dialog's default button, then its actionable children.
+  // Only elements that SAY what they are (label, description or help matching the cue words). Unlabeled buttons are never pressed here:
+  // on Dec 11 00:31 the first unlabeled "actionable child" of the ring dialog closed it instead of answering. The unlabeled
+  // call buttons go through `candidates` + `press-path`, where the caller must pick one by evidence (zalo_call/answer.py).
   var candidates: [(String, Node)] = []
   for n in helper where labelHit(n) { candidates.append(("label", n)) }
-  if which == "answer" {
-    for (running, bundle) in zaloApps() where bundle.hasSuffix("zalocall") {
-      let app = AXUIElementCreateApplication(running.processIdentifier)
-      for w in windows(of: app) {
-        if let b = attr(w, "AXDefaultButton"), CFGetTypeID(b) == AXUIElementGetTypeID() {
-          candidates.append(("default-button", Node(element: b as! AXUIElement, role: "AXButton", label: text(b as! AXUIElement), window: "default", actions: actionNames(b as! AXUIElement))))
-        }
-      }
-    }
-    for n in helper where pressable(n) && n.role != "AXWindow" && !matches(n.label, NOT_ANSWER_WORDS) && !candidates.contains(where: { $0.1.element == n.element }) { candidates.append(("actionable-child", n)) }
-  }
   emit("press_candidates", ["button": which, "count": candidates.count, "candidates": candidates.prefix(20).map { ["kind": $0.0, "role": $0.1.role, "subrole": $0.1.subrole, "label": String($0.1.label.prefix(80)), "actions": $0.1.actions, "window": $0.1.window] }])
   if helper.isEmpty { saveCallDump(reason: "press \(which): no ZaloCall window") } else { saveCallDump(reason: "press \(which)") }
   var pressedOne = false
