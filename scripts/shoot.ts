@@ -17,7 +17,7 @@ try {
   await page.send("Page.navigate", { url });
   await new Promise((r) => setTimeout(r, Number(wait)));
   for (const text of (clickText ?? "").split("|").filter(Boolean)) {
-    await page.evaluate(`(() => { const hits = [...document.querySelectorAll("button,a,[role=button],[role=link],li")].filter((n) => n.textContent?.trim() === ${JSON.stringify(text)} || n.textContent?.trim().startsWith(${JSON.stringify(text)})); const el = hits.sort((a, b) => a.textContent.length - b.textContent.length)[0]; el?.click(); return !!el; })()`);
+    await page.evaluate(`(() => { const hits = [...document.querySelectorAll("button,a,label,[role=button],[role=link],li")].filter((n) => n.textContent?.trim() === ${JSON.stringify(text)} || n.textContent?.trim().startsWith(${JSON.stringify(text)})); const el = hits.sort((a, b) => a.textContent.length - b.textContent.length)[0]; el?.click(); return !!el; })()`);
     await new Promise((r) => setTimeout(r, 3500));
   }
   const shot = await page.send("Page.captureScreenshot", { format: "png" }) as { data: string };
