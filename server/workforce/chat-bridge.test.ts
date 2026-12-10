@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { DATA_DIR } from "../config.ts";
 import type { ModelSelection } from "../contracts.ts";
 import { Store } from "../store.ts";
-import { ChatBridge, employeeSoul } from "./chat-bridge.ts";
+import { allowedRealBrowsers, ChatBridge, employeeSoul } from "./chat-bridge.ts";
 import { actionVi, approvalQuestion, roleVi } from "./chat-text.ts";
 import { addEvidence, createTask, listTasks, transitionTask } from "./tasks.ts";
 import { decideApproval, listApprovals } from "./approvals.ts";
@@ -160,5 +160,22 @@ describe("chat-first employees", () => {
     expect(approvalQuestion({ action: "payment", summary: "Thanh toán 2.000.000đ tiền điện", requiredRole: "manager" }))
       .toBe("Thanh toán: Thanh toán 2.000.000đ tiền điện (cần quản lý trở lên duyệt)");
     expect(approvalQuestion({ action: "permission_change", summary: "Cấp quyền", requiredRole: "admin" })).toContain("cần quản trị viên trở lên");
+  });
+});
+
+describe("employee soul: web work on the person's accounts", () => {
+  const base = { name: "Lan", roleTitle: "Lễ tân", roleDescription: "Trực tin nhắn", responsibilities: [] };
+  it("sends it through the real signed-in browser on This computer when that browser is an allowed app, never the built-in one", () => {
+    const soul = employeeSoul({ ...base, scope: { allowedApps: ["browser", "pms", "Safari"] } });
+    expect(soul).toContain("dùng Safari thật đang mở và đã đăng nhập sẵn trên máy");
+    expect(soul).toContain("This computer");
+    expect(soul).toContain("Không dùng trình duyệt tích hợp (agent browser)");
+    expect(soul).toContain("không bảo người dùng đăng nhập vào trình duyệt tích hợp");
+    expect(allowedRealBrowsers(["browser", "safari", "Google Chrome", "pms"])).toEqual(["safari", "Google Chrome"]);
+  });
+  it("without a real browser allowed, still keeps signed-in sites out of the built-in browser", () => {
+    const soul = employeeSoul({ ...base, scope: { allowedApps: ["browser", "pms"] } });
+    expect(soul).toContain("không được làm trong trình duyệt tích hợp");
+    expect(soul).not.toContain("dùng Safari");
   });
 });
