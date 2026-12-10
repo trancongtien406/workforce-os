@@ -30,6 +30,7 @@ import { checkEmployeeInput } from "../workforce/employees.ts";
 import { bearerToken } from "../request-auth.ts";
 import { getDraft, listDrafts as listCommDrafts } from "../workforce/messaging/store.ts";
 import { dispatchDraft } from "../workforce/messaging/hub.ts";
+import { createZaloCallRoute, ZALO_CALL_PREFIX } from "./zalo-call.ts";
 
 export const WORKFORCE_PREFIX = "/api/workforce";
 
@@ -253,10 +254,12 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
     return json(res, 200, Array.isArray(raw) ? answers : answers[0]);
   };
 
+  const zaloCall = createZaloCallRoute();
   const routes: RouteHandler = async (route) => {
     if (route.path !== WORKFORCE_MCP_PATH && route.path !== WORKFORCE_PREFIX && !route.path.startsWith(`${WORKFORCE_PREFIX}/`)) return PASS;
     try {
       if (route.path === WORKFORCE_MCP_PATH) return await mcpRoute(route);
+      if (route.path === ZALO_CALL_PREFIX || route.path.startsWith(`${ZALO_CALL_PREFIX}/`)) return await zaloCall(route); // Zalo call test section
       await handle(route);
     } catch (error) {
       if (error instanceof WorkforceError) return route.json(route.res, STATUS[error.code], { error: error.message, code: error.code });

@@ -1,6 +1,13 @@
-"""Zalo PC call handler (prototype). Commands:
+"""Zalo PC call handler (prototype). Clip test mode (default, what the in-app section uses; no LLM, no key):
 
-  run.py status            JSON readiness: BlackHole, helpers, Accessibility, Zalo running, key set (never the key)
+  run.py status                     JSON readiness: BlackHole, helpers, Accessibility, Zalo running, call state, clips, recordings
+  run.py clip-default               makes clips/mau-mac-dinh.wav with `say -v Linh` (announces an AI assistant test)
+  run.py clip-import --src F --name N   converts any audio (in-app mic recording, upload) to clips/N.wav
+  run.py play --clip F [--tail S]   plays the clip into BlackHole 2ch and records Zalo's output (the other side) to recordings/
+  run.py watch --clip F [--answer]  when the Zalo call is connected (AX), plays the clip and records until the call ends
+  run.py verify-blackhole --clip F  plays into BlackHole while capturing BlackHole's input; checks the clip arrived
+
+Optional AI mode (hidden by default; needs DEEPSEEK_API_KEY in <home>/.env, no UI):
   run.py dryrun --wav F    the whole pipeline on a WAV (any format; ffmpeg converts it), output to a WAV and BlackHole
   run.py live              taps Zalo's audio, watches the call window; answers incoming calls only with --answer
                            (the in-app switch), speaks the AI intro once a call is connected
@@ -31,7 +38,7 @@ def status(home: Path) -> dict:
     settings = config.load(home)
     bin_dir = home / "bin"
     result: dict = {"checked_at": datetime.now().astimezone().isoformat(timespec="seconds"), "macos": platform.mac_ver()[0],
-                    "key_set": settings.key_set, "env_file": str(home / ".env"), "settings": settings.public()}
+                    "home": str(home), "log_file": str(log_path(home))}
     try:
         from zalo_call.audio import find_output_device
         index, info = find_output_device(settings.output_device)
@@ -53,6 +60,24 @@ def status(home: Path) -> dict:
             os.kill(int(pid_file.read_text().strip()), 0); result["live_running"] = True
         except (OSError, ValueError):
             pass
+    result["call_state"] = None
+    if result["accessibility_trusted"] and result["zalo_running"]:
+        try:
+            out = subprocess.run([str(bin_dir / "zalo-ax"), "state"], capture_output=True, text=True, timeout=5).stdout.strip()
+            result["call_state"] = json.loads(out.splitlines()[-1]).get("state") if out else None
+        except Exception as error:  # noqa: BLE001
+            result["call_state_error"] = str(error)[:200]
+    from zalo_call import clip as clipmod
+    result["clips"] = sorted(p.name for p in clipmod.clips_dir(home).glob("*.wav"))
+    result["recordings"] = sorted((p.name for p in clipmod.recordings_dir(home).glob("*.wav")), reverse=True)[:30]
+    clip_pid = home / "logs" / "clip.pid"
+    result["clip_job"] = None
+    if clip_pid.exists():
+        try:
+            job = json.loads(clip_pid.read_text()); os.kill(int(job["pid"]), 0); result["clip_job"] = job
+        except (OSError, ValueError, KeyError):
+            pass
+    result["ai_mode"] = {"key_set": settings.key_set, "note": "optional, hidden by default; no key UI"}
     result["audio_capture_permission"] = "unknown until a tap runs: see tap.level lines (all -120 dBFS while Zalo plays = not granted)"
     return result
 
@@ -179,9 +204,41 @@ async def live(home: Path, log: Log, answer: bool) -> None:
     log("pipeline", "live_stop")
 
 
+async def clip_job(home: Path, log: Log, kind: str, clip: Path, answer: bool, tail: float) -> None:
+    from zalo_call import clip as clipmod
+    settings = config.load(home)
+    pid_file = home / "logs" / "clip.pid"
+    pid_file.write_text(json.dumps({"pid": os.getpid(), "kind": kind, "clip": clip.name, "since": datetime.now().astimezone().isoformat(timespec="seconds")}))
+    stop = asyncio.Event()
+    clipmod.install_stop(stop)
+    try:
+        if kind == "play":
+            await clipmod.play_and_record(home, clip, settings, log, record_tail_s=tail, stop=stop)
+        elif kind == "watch":
+            await clipmod.watch_and_play(home, clip, settings, log, answer=answer, stop=stop)
+        else:
+            print(json.dumps(await clipmod.verify_blackhole(home, clip, settings, log), ensure_ascii=False))
+    finally:
+        pid_file.unlink(missing_ok=True)
+
+
+def resolve_clip(home: Path, name: str | None) -> Path:
+    from zalo_call import clip as clipmod
+    path = clipmod.clips_dir(home) / (name or "mau-mac-dinh.wav")
+    if not name and not path.exists():
+        clipmod.make_default(home, Log(log_path(home)))
+    if not path.exists():
+        raise SystemExit(f"no such clip: {path.name}")
+    return path
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["status", "dryrun", "live"])
+    parser.add_argument("command", choices=["status", "clip-default", "clip-import", "play", "watch", "verify-blackhole", "dryrun", "live"])
+    parser.add_argument("--clip", help="file name under <home>/clips (default: mau-mac-dinh.wav)")
+    parser.add_argument("--src", type=Path)
+    parser.add_argument("--name")
+    parser.add_argument("--tail", type=float, default=20.0, help="play: keep recording this many seconds after the clip")
     parser.add_argument("--wav", type=Path)
     parser.add_argument("--answer", action="store_true", help="answer incoming calls (the in-app test switch)")
     parser.add_argument("--no-intro", action="store_true")
@@ -192,6 +249,17 @@ def main() -> None:
         print(json.dumps(status(home), ensure_ascii=False)); return
     log = Log(log_path(home), echo=True)
     try:
+        if args.command == "clip-default":
+            from zalo_call import clip as clipmod
+            print(json.dumps({"clip": clipmod.make_default(home, log).name})); return
+        if args.command == "clip-import":
+            from zalo_call import clip as clipmod
+            if not args.src or not args.name:
+                parser.error("clip-import needs --src and --name")
+            print(json.dumps({"clip": clipmod.import_clip(home, args.src, args.name, log).name})); return
+        if args.command in ("play", "watch", "verify-blackhole"):
+            asyncio.run(clip_job(home, log, args.command.split("-")[0] if args.command != "verify-blackhole" else "verify",
+                                 resolve_clip(home, args.clip), args.answer, args.tail)); return
         if args.command == "dryrun":
             if not args.wav:
                 parser.error("dryrun needs --wav")

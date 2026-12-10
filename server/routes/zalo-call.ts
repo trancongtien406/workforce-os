@@ -1,0 +1,133 @@
+// WorkforceOS: "Cuộc gọi Zalo (thử nghiệm)" — the in-app test of the Zalo PC call prototype (voice/zalo-call). Clip test
+// mode only: play a pre-recorded clip into BlackHole 2ch (Zalo's mic) and record the other side from Zalo's output via the
+// Core Audio tap. No LLM, no key field. Everything runs the local Python helper under ZALO_CALL_HOME
+// (~/wfos-cua/zalo-call by default); clips and recordings stay there. Only the person at this computer (loopback) may
+// use it. Mounted under /api/workforce/zalo-call by routes/workforce.ts.
+import { execFile, spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync, createReadStream } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { RouteContext } from "./pass.ts";
+
+export const ZALO_CALL_PREFIX = "/api/workforce/zalo-call";
+const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.wav$/;
+const CLIP_MAX_BYTES = 12_000_000;
+
+export function zaloCallHome(env: NodeJS.ProcessEnv = process.env): string {
+  return env.ZALO_CALL_HOME || join(homedir(), "wfos-cua", "zalo-call");
+}
+
+/** A clips/ or recordings/ file the section may play; null for anything else (no paths, no other folders). */
+export function safeFile(home: string, kind: unknown, name: unknown): string | null {
+  if ((kind !== "clips" && kind !== "recordings") || typeof name !== "string" || !FILE_NAME.test(name)) return null;
+  return join(home, kind, name);
+}
+
+/** The clip name an upload is saved under: letters, digits, dash; never a path. */
+export function clipName(raw: unknown): string {
+  const stem = String(raw ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D")
+    .replace(/\.[A-Za-z0-9]{1,5}$/, "").replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+  return stem || `clip-${Date.now()}`;
+}
+
+/** The last n log lines, newest last; each JSON line parsed when it can be. */
+export function tailLog(text: string, n: number): unknown[] {
+  return text.split("\n").filter(Boolean).slice(-Math.max(1, Math.min(n, 2000))).map((line) => { try { return JSON.parse(line); } catch { return { raw: line }; } });
+}
+
+export function todayLog(home: string, now = new Date()): string {
+  const day = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
+  return join(home, "logs", `zalo-call-${day}.log`);
+}
+
+/** The run.py arguments for a clip job; throws on anything not allowed. */
+export function jobArgs(kind: "play" | "watch" | "verify", clip: unknown, opts: { answer?: unknown; tail?: unknown } = {}): string[] {
+  if (typeof clip !== "string" || !FILE_NAME.test(clip)) throw Object.assign(new Error("Chọn một đoạn âm thanh hợp lệ."), { status: 400 });
+  const command = kind === "verify" ? "verify-blackhole" : kind;
+  const args = [command, "--clip", clip];
+  if (kind === "watch" && opts.answer === true) args.push("--answer");
+  if (kind === "play") args.push("--tail", String(Math.max(3, Math.min(Number(opts.tail) || 20, 600))));
+  return args;
+}
+
+interface Job { pid: number; kind: string; clip: string; since: string }
+
+export function readJob(home: string, alive: (pid: number) => boolean = isAlive): Job | null {
+  const file = join(home, "logs", "clip.pid");
+  if (!existsSync(file)) return null;
+  try { const job = JSON.parse(readFileSync(file, "utf8")) as Job; return alive(job.pid) ? job : null; } catch { return null; }
+}
+
+function isAlive(pid: number): boolean { try { process.kill(pid, 0); return true; } catch { return false; } }
+
+export function createZaloCallRoute(home: () => string = () => zaloCallHome()) {
+  const py = () => join(home(), "venv", "bin", "python");
+  const script = () => join(home(), "app", "run.py");
+  const run = (args: string[], timeout: number) => new Promise<{ out: string; err: string; code: number | null }>((resolve) => {
+    execFile(py(), [script(), ...args], { timeout, maxBuffer: 4_000_000, env: { ...process.env, PYTHONUNBUFFERED: "1" } }, (error, out, err) =>
+      resolve({ out: String(out), err: String(err), code: error ? (typeof (error as { code?: unknown }).code === "number" ? (error as { code: number }).code : 1) : 0 }));
+  });
+  const lastJson = (text: string): unknown => { for (const line of text.trim().split("\n").reverse()) { try { return JSON.parse(line); } catch { /* next */ } } return null; };
+  const ready = () => existsSync(py()) && existsSync(script());
+
+  return async ({ req, res, path, method, url, json, readBody, auth }: RouteContext): Promise<void> => {
+    if (auth.kind !== "loopback") return json(res, 403, { error: "Chỉ dùng được trên chính máy này." });
+    const sub = path.slice(ZALO_CALL_PREFIX.length).replace(/^\//, "");
+    const h = home();
+    if (!ready()) return json(res, 409, { error: `Chưa cài: chạy voice/zalo-call/install.sh (cần ${py()} và ${script()}).`, home: h });
+    if (sub === "status" && method === "GET") {
+      const { out, err, code } = await run(["status"], 20_000);
+      const status = lastJson(out);
+      return json(res, status ? 200 : 500, status ? { ...(status as object), job: readJob(h) } : { error: "Không đọc được trạng thái.", code, stderr: err.slice(-500) });
+    }
+    if (sub === "log" && method === "GET") {
+      const file = todayLog(h);
+      const n = Number(url.searchParams.get("n") ?? 200);
+      return json(res, 200, { file, lines: existsSync(file) ? tailLog(readFileSync(file, "utf8"), n) : [] });
+    }
+    if (sub === "file" && method === "GET") {
+      const file = safeFile(h, url.searchParams.get("kind"), url.searchParams.get("name"));
+      if (!file || !existsSync(file)) return json(res, 404, { error: "Không có tệp này." });
+      res.writeHead(200, { "content-type": "audio/wav", "content-length": String(statSync(file).size), "cache-control": "no-store" });
+      createReadStream(file).pipe(res);
+      return;
+    }
+    if (sub === "clip-default" && method === "POST") {
+      const { out, err, code } = await run(["clip-default"], 60_000);
+      return json(res, code === 0 ? 200 : 500, code === 0 ? lastJson(out) : { error: "Không tạo được mẫu.", stderr: err.slice(-500) });
+    }
+    if (sub === "clip" && method === "POST") {
+      const input = await readBody(req, Math.ceil(CLIP_MAX_BYTES * 1.4));
+      const data = Buffer.from(String(input?.base64 ?? ""), "base64");
+      if (!data.length || data.length > CLIP_MAX_BYTES) return json(res, 400, { error: "Tệp âm thanh trống hoặc quá lớn (tối đa 12 MB)." });
+      mkdirSync(join(h, "clips"), { recursive: true });
+      const tmp = join(h, "clips", `.upload-${Date.now()}`);
+      writeFileSync(tmp, data, { mode: 0o600 });
+      try {
+        const { out, err, code } = await run(["clip-import", "--src", tmp, "--name", clipName(input?.name)], 60_000);
+        return json(res, code === 0 ? 200 : 400, code === 0 ? lastJson(out) : { error: "Không đọc được tệp âm thanh này.", stderr: err.slice(-300) });
+      } finally { try { unlinkSync(tmp); } catch { /* gone */ } }
+    }
+    if (sub === "verify" && method === "POST") {
+      const input = await readBody(req);
+      const { out, err, code } = await run(jobArgs("verify", input?.clip), 120_000);
+      return json(res, code === 0 ? 200 : 500, code === 0 ? lastJson(out) : { error: "Kiểm tra BlackHole thất bại.", stderr: err.slice(-500) });
+    }
+    if ((sub === "play" || sub === "watch") && method === "POST") {
+      const input = await readBody(req);
+      const running = readJob(h);
+      if (running) return json(res, 409, { error: `Đang chạy "${running.kind}" — bấm Dừng trước.`, job: running });
+      const args = jobArgs(sub, input?.clip, { answer: input?.answer, tail: input?.tail });
+      const child = spawn(py(), [script(), ...args], { detached: true, stdio: "ignore", env: { ...process.env, PYTHONUNBUFFERED: "1" } });
+      child.unref();
+      return json(res, 200, { started: sub, pid: child.pid, args });
+    }
+    if (sub === "stop" && method === "POST") {
+      const job = readJob(h);
+      if (!job) return json(res, 200, { stopped: false });
+      try { process.kill(job.pid, "SIGTERM"); } catch { /* already gone */ }
+      return json(res, 200, { stopped: true, job });
+    }
+    return json(res, 404, { error: "no such zalo-call endpoint" });
+  };
+}

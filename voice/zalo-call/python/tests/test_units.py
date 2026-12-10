@@ -62,3 +62,15 @@ def test_trim_silence():
     out = np.frombuffer(trim_silence(np.concatenate([silence, tone, silence]).tobytes()), dtype=np.int16)
     assert abs(out.size - (RATE // 2 + 2 * int(RATE * 0.2))) <= 2
     assert trim_silence(silence.tobytes()) == b""
+
+
+def test_clip_helpers():
+    import numpy as np
+    from zalo_call.clip import best_correlation, safe_name
+    assert safe_name("../x y!.m4a") == "x-y.wav" and safe_name("") == "clip.wav"
+    rng = np.random.default_rng(1)
+    ref = rng.standard_normal(4000).astype(np.float32)
+    got = np.concatenate([np.zeros(800, dtype=np.float32), ref * 0.5, np.zeros(400, dtype=np.float32)])
+    corr = best_correlation(ref, got)
+    assert corr["value"] > 0.99 and corr["lag_ms"] == 50
+    assert best_correlation(ref, rng.standard_normal(6000).astype(np.float32))["value"] < 0.2
