@@ -306,3 +306,14 @@ Owner (pt29u): "ở đây ko cần gì tạo key nữa, tôi nghĩ chỉ cần b
 
 ### Tests
 - Server and UI helper unit tests: vitest (450 passed). Python unit tests: 7 passed on the Mac. Typecheck, oxlint and the layer check are clean.
+
+### Setup pass (Mac, Dec 10, 23:00–23:10)
+- **Zalo's microphone → BlackHole 2ch: Live Tested.** Zalo's call settings ("Cài đặt cuộc gọi") were already open. `zalo-ax press-text` (new; presses the element with that exact text, walking up to 4 parents, no mouse) opened "Đầu vào âm thanh", which was **BlackHole 16ch**, and picked **BlackHole 2ch**. Re-read at 23:10: input BlackHole 2ch, "Loa/Tai nghe" still "Thiết bị mặc định". System devices unchanged: default input MacBook Pro Microphone, default output MacBook Pro Speakers.
+  - Restore Zalo's input: `~/wfos-cua/zalo-call/bin/zalo-ax press-text "BlackHole 2ch"` (opens the list), then `~/wfos-cua/zalo-call/bin/zalo-ax press-text "BlackHole 16ch"`.
+- **Capture permission for `zalo-tap`: Live Tested from the shell.** Tapping a playing `afplay` (`--pid`) captured real audio (about −28 dBFS); no prompt appeared. Runs started by the app showed no permission error, but they had nothing to capture (no call).
+- **In-app buttons.** From outside the app, the local API answers the GET endpoints: status, "Nghe thử" (clip file) and recordings playback (both 200 `audio/wav`). Every POST (Tạo mẫu, upload, Phát vào cuộc gọi, Dừng, auto-play, Kiểm tra BlackHole) returns 403 "this change must come from the desktop app or a paired device"; that check was not bypassed.
+  - The log shows the app itself ran Tạo mẫu (23:02), Phát vào cuộc gọi (22:55, 23:06) and auto-play with "Tự bấm nghe" (23:02, 23:06), so those buttons work from the app. **In-app mic recording and upload: not confirmed.**
+- **"Kiểm tra BlackHole" bug fixed: Live Tested.** Two separate streams on BlackHole failed (AUHAL −10863, captured 0 s, correlation 0.0). It now uses one duplex stream: correlation 1.0, captured −18.3 vs clip −17.8 dBFS.
+- **Duplicate watch jobs (bug).** Two `run.py watch … --answer` jobs started from the app (23:02:46 pid 33834, 23:06:44 pid 35606) were running together; the pid file knew only 35606. Fix: Python refuses a second clip job, the server records the job as soon as it starts it, and "Dừng" also stops clip jobs the file doesn't know about. **Not yet deployed to the Mac.**
+- **Auto-play: ON, with auto-answer ON (both jobs have `--answer`).** Not safe by the rule "plays only when connected, never auto-answers". All call-state readings so far are idle; nothing was auto-answered. Left running for Tiến to decide.
+- **Recording the caller: Not yet live tested (Requires a real call).** The tap starts on `com.vng.zalo.zalocall` but Zalo plays nothing without a call.

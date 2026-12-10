@@ -103,6 +103,28 @@ case "watch":
     }
     Thread.sleep(forTimeInterval: interval)
   }
+case "press-text":
+  // Presses the clickable element whose text is exactly <label> (e.g. a settings dropdown value), walking up to 4 parents.
+  let want = argv.count > 1 ? argv[1] : ""
+  guard !want.isEmpty else { emit("error", ["message": "press-text <label>"]); exit(1) }
+  let nodes = snapshot(limit: 30)
+  guard let hit = nodes.first(where: { $0.label == want }) ?? nodes.first(where: { $0.label.trimmingCharacters(in: .whitespaces) == want }) else {
+    emit("press_text", ["label": want, "ok": false, "reason": "text not found"]); exit(4)
+  }
+  var element: AXUIElement? = hit.element, pressed = false, steps = 0, lastError = 0
+  while let current = element, steps <= 4 {
+    var names: CFArray?
+    AXUIElementCopyActionNames(current, &names)
+    if ((names as? [String]) ?? []).contains(kAXPressAction as String) {
+      let result = AXUIElementPerformAction(current, kAXPressAction as CFString)
+      lastError = Int(result.rawValue)
+      if result == .success { pressed = true; break }
+    }
+    element = attr(current, kAXParentAttribute) as! AXUIElement?
+    steps += 1
+  }
+  emit("press_text", ["label": want, "role": hit.role, "ok": pressed, "parents_up": steps, "ax_error": lastError])
+  exit(pressed ? 0 : 5)
 case "press":
   let which = argv.count > 1 ? argv[1] : ""
   let cues = which == "answer" ? ANSWER : which == "hangup" ? HANGUP : []

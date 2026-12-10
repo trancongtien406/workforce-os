@@ -83,6 +83,7 @@ class TapRecorder:
         self.path = recordings_dir(home) / f"{label}-{datetime.now():%Y%m%d-%H%M%S}.wav"
         self.proc: asyncio.subprocess.Process | None = None
         self.bytes = 0
+        self.tap_started = False
         self._tasks: list[asyncio.Task] = []
 
     async def start(self, wait_s: float = 5.0) -> None:
@@ -113,6 +114,8 @@ class TapRecorder:
             text = line.decode(errors="replace").strip()
             try:
                 event = json.loads(text)
+                if event.get("event") == "start":
+                    self.tap_started = True
                 self.log("tap", event.get("event", "line"), **{k: v for k, v in event.items() if k not in ("ts", "stage", "event")})
             except json.JSONDecodeError:
                 self.log("tap", "raw", line=text[:300])
@@ -130,7 +133,8 @@ class TapRecorder:
         result = {"path": str(self.path), "seconds": seconds, "tap_returncode": self.proc.returncode if self.proc else None}
         if self.bytes == 0:
             self.path.unlink(missing_ok=True); result["path"] = None
-            result["note"] = "nothing recorded: the tap did not start (is Zalo running and playing audio? audio-capture permission?)"
+            result["note"] = ("the tap started but Zalo played no audio (no call in progress?)" if self.tap_started
+                              else "the tap did not start (Zalo not running, or it has not opened audio)")
         self.log("record", "stop", **result)
         return result
 
@@ -225,6 +229,35 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
     log("watch", "stop")
 
 
+def duplex_loopback(in_index: int, out_index: int, pcm16k: bytes, rate: int) -> "np.ndarray":
+    """Plays pcm (16 kHz mono) on the device's output and records its input in ONE duplex stream. Two separate streams on
+    BlackHole failed with AUHAL -10863 ("cannot do in current context") and captured nothing (Mac, Dec 10 23:01)."""
+    import numpy as np
+    import sounddevice as sd
+    from zalo_call.audio import resample_linear
+    mono = np.frombuffer(pcm16k, dtype=np.int16).astype(np.float32) / 32768.0
+    play = resample_linear(mono, RATE, rate)
+    play = np.concatenate([np.zeros(int(rate * 0.3), dtype=np.float32), play, np.zeros(int(rate * 0.6), dtype=np.float32)])
+    captured: list = []
+    pos = [0]
+
+    def callback(indata, outdata, frames, _time, _status):
+        captured.append(indata[:, 0].copy())
+        chunk = play[pos[0]:pos[0] + frames]
+        outdata[:] = 0
+        outdata[: len(chunk), :] = chunk[:, None]
+        pos[0] += frames
+
+    stream = sd.Stream(device=(in_index, out_index), samplerate=rate, channels=(1, 2), dtype="float32", callback=callback)
+    stream.start()
+    deadline = time.perf_counter() + len(play) / rate + 5
+    while pos[0] < len(play) and time.perf_counter() < deadline:
+        time.sleep(0.05)
+    time.sleep(0.3)
+    stream.stop(); stream.close()
+    return np.concatenate(captured) if captured else np.zeros(0, dtype=np.float32)
+
+
 async def verify_blackhole(home: Path, clip: Path, settings, log) -> dict:
     """Live check without Zalo: play the clip into BlackHole's output while capturing BlackHole's input (its loopback),
     then compare the capture with the clip (level + normalized cross-correlation). Writes the capture to recordings/."""
@@ -239,14 +272,8 @@ async def verify_blackhole(home: Path, clip: Path, settings, log) -> dict:
         raise RuntimeError("BlackHole input not found")
     rate = int(info["default_samplerate"]) or 48000
     pcm = read_pcm(clip)
-    captured: list = []
-    stream = sd.InputStream(device=in_index, samplerate=rate, channels=1, dtype="float32", callback=lambda data, *_: captured.append(data.copy()))
-    stream.start()
-    log("verify", "capture_start", input_device=sd.query_devices(in_index)["name"], rate=rate)
-    await play_to_blackhole(pcm, settings, log)
-    await asyncio.sleep(0.5)
-    stream.stop(); stream.close()
-    got = np.concatenate(captured)[:, 0] if captured else np.zeros(0, dtype=np.float32)
+    log("verify", "capture_start", input_device=sd.query_devices(in_index)["name"], output_device=info["name"], rate=rate, mode="duplex")
+    got = await asyncio.to_thread(duplex_loopback, in_index, index, pcm, rate)
     got16 = resample_linear(got, rate, RATE)
     ref = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
     out = recordings_dir(home) / f"blackhole-loopback-{datetime.now():%Y%m%d-%H%M%S}.wav"

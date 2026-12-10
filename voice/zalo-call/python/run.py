@@ -204,10 +204,25 @@ async def live(home: Path, log: Log, answer: bool) -> None:
     log("pipeline", "live_stop")
 
 
+def running_job(pid_file: Path) -> dict | None:
+    try:
+        job = json.loads(pid_file.read_text())
+        os.kill(int(job["pid"]), 0)
+        return job if int(job["pid"]) != os.getpid() else None
+    except (OSError, ValueError, KeyError, json.JSONDecodeError):
+        return None
+
+
 async def clip_job(home: Path, log: Log, kind: str, clip: Path, answer: bool, tail: float) -> None:
     from zalo_call import clip as clipmod
     settings = config.load(home)
     pid_file = home / "logs" / "clip.pid"
+    other = running_job(pid_file)
+    if other:
+        # Seen on the Mac (Dec 10, 23:02 and 23:06): two watch jobs with --answer ran at once; the pid file knew only the newer.
+        log("clip", "refused", kind=kind, reason="another clip job is running", other=other)
+        print(json.dumps({"error": "another clip job is running", "job": other}, ensure_ascii=False))
+        return
     pid_file.write_text(json.dumps({"pid": os.getpid(), "kind": kind, "clip": clip.name, "since": datetime.now().astimezone().isoformat(timespec="seconds")}))
     stop = asyncio.Event()
     clipmod.install_stop(stop)

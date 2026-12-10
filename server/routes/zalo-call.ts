@@ -50,6 +50,17 @@ export function jobArgs(kind: "play" | "watch" | "verify", clip: unknown, opts: 
   return args;
 }
 
+/** PIDs of `run.py play|watch` processes under this home, other than `known`. */
+export function parseClipJobs(psOutput: string, home: string, known: number): number[] {
+  const prefix = join(home, "app", "run.py");
+  return psOutput.split("\n").map((line) => line.trim().match(/^(\d+)\s+(.*)$/)).filter((m): m is RegExpMatchArray => Boolean(m))
+    .filter((m) => m[2].includes(prefix) && /(^|[/ ])run\.py (play|watch)( |$)/.test(m[2]) && Number(m[1]) !== known).map((m) => Number(m[1]));
+}
+
+function otherClipJobs(known: number): Promise<number[]> {
+  return new Promise((resolve) => execFile("ps", ["-axo", "pid=,command="], (error, out) => resolve(error ? [] : parseClipJobs(String(out), zaloCallHome(), known))));
+}
+
 interface Job { pid: number; kind: string; clip: string; since: string }
 
 export function readJob(home: string, alive: (pid: number) => boolean = isAlive): Job | null {
@@ -120,13 +131,19 @@ export function createZaloCallRoute(home: () => string = () => zaloCallHome()) {
       const args = jobArgs(sub, input?.clip, { answer: input?.answer, tail: input?.tail });
       const child = spawn(py(), [script(), ...args], { detached: true, stdio: "ignore", env: { ...process.env, PYTHONUNBUFFERED: "1" } });
       child.unref();
+      // Claim the job now, so a second click before Python writes clip.pid is refused too (Python refuses as well).
+      mkdirSync(join(h, "logs"), { recursive: true });
+      writeFileSync(join(h, "logs", "clip.pid"), JSON.stringify({ pid: child.pid, kind: sub, clip: input?.clip, since: new Date().toISOString() }));
       return json(res, 200, { started: sub, pid: child.pid, args });
     }
     if (sub === "stop" && method === "POST") {
       const job = readJob(h);
       if (!job) return json(res, 200, { stopped: false });
       try { process.kill(job.pid, "SIGTERM"); } catch { /* already gone */ }
-      return json(res, 200, { stopped: true, job });
+      // Also stop clip jobs the pid file does not know about (duplicates from before the single-job guard).
+      const extra = await otherClipJobs(job.pid);
+      for (const pid of extra) { try { process.kill(pid, "SIGTERM"); } catch { /* gone */ } }
+      return json(res, 200, { stopped: true, job, also_stopped: extra });
     }
     return json(res, 404, { error: "no such zalo-call endpoint" });
   };

@@ -41,3 +41,16 @@ describe("zalo-call route helpers", () => {
     expect(zaloCallHome({ ZALO_CALL_HOME: "/x" })).toBe("/x");
   });
 });
+
+describe("duplicate clip jobs", () => {
+  it("finds other run.py play/watch processes of this home only", async () => {
+    const { parseClipJobs } = await import("./zalo-call.ts");
+    const ps = [
+      "  100 /usr/bin/python3 /Users/mac/wfos-cua/zalo-call/app/run.py watch --clip mau-mac-dinh.wav --answer",
+      "  200 /usr/bin/python3 /Users/mac/wfos-cua/zalo-call/app/run.py watch --clip mau-mac-dinh.wav --answer",
+      "  300 /usr/bin/python3 /Users/mac/wfos-cua/zalo-call/app/run.py status",
+      "  400 /usr/bin/python3 /elsewhere/run.py watch",
+    ].join("\n");
+    expect(parseClipJobs(ps, "/Users/mac/wfos-cua/zalo-call", 200)).toEqual([100]);
+  });
+});
