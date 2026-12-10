@@ -2,7 +2,7 @@
 
 - **No live computer control tested.** The executor ran only against `SandboxDesktop`. `CuaComputerDriver` needs the
   upstream CUA driver on macOS (Requires Hardware).
-- **No model calls.** L3/L4 are routing outcomes; no provider is wired into WorkforceOS (Requires Credentials).
+- **Model calls: only through the employee's own bot.** L3/L4 are routing outcomes and WorkforceOS has no provider of its own. The agent tools and the resume-after-approval turn below were **Live Tested** once with Codex (see Live test); everything else that needs a model (deciders, extractors, other engines) is not.
 - **Who reaches the API**: the app's `admin` scope is still required before WorkforceOS sees a request. Inside, each
   request acts as a mapped WorkforceOS user (local person = owner; sessions by email, unlinked admin-scope sessions =
   admin), and an owner can lower an app admin to operator. App sessions without the admin scope can't reach the API
@@ -19,7 +19,10 @@
   new surface. Member and policy editing stay API-only. Chat and New bot wording is Vietnamese only.
 - **Agent tools** (agent-tools.ts): the employee's own agent decides what is work and calls WorkforceOS tools over a
   stored URL MCP server owned by its bot. No text heuristic creates tasks. Limits:
-  - no real model turn has called them yet (no AI provider on this box); tests use upstream's MCP client over HTTP;
+  - **Live Tested (one run, Codex CLI 0.144.4 via ChatGPT login, gpt-5.6-luna, Dec 2026):** a real model turn called
+    create_task, update_task, attach_evidence, request_approval, list_my_tasks and fail_task. Not exercised live:
+    complete_task, recall_memory, store_memory, run_workflow. Other engines (Claude, Grok, ...) are untested. All tools are also
+    Integration Tested with upstream's MCP client over HTTP;
   - `run_workflow` refuses with "Requires a computer session": no executor/computer is wired into the server host;
   - a bot whose tool scope blocks MCP servers keeps that block (the server is only added to explicit server lists);
   - a managed policy that refuses the server leaves the bot without tools (logged as `workforce.tools_refused_by_policy`);
@@ -27,12 +30,18 @@
     trail stay.
 - **New bot** sends role template, skills, allowed apps/domains/folders, autonomy and approval policy as
   `body.workforce`; permission and policy changes always need approval whatever is chosen. The bot's soul is what the
-  person wrote in New bot; WorkforceOS instructions reach the agent through the MCP server's instructions.
+  person wrote in New bot, followed by the employee's WorkforceOS soul (who it is, its tools, request_approval for sensitive
+  actions), added when the bot is linked. Linking also puts the employee on duty (Offline -> Idle).
 - **Approval cards** are decided as the person who answered (identity.ts: the person at this computer is the owner, a
   session maps to its linked WorkforceOS user), after upstream's own check of who may answer cards in that thread. A
   role below the approval's required role is refused (403).
-- **Chat bridge** is tested against upstream's real `Store` and via the real server and `/respond` route (screenshot),
-  but no real model turn was run: this box has no AI provider connected.
+- **Chat bridge** is Integration Tested against upstream's real `Store` and via the real server and `/respond` route.
+  **Live Tested (one run, Codex):** a refund request in chat -> the agent's tools -> approval card -> `/respond` allow
+  -> the employee gets a new turn (a plain "[WorkforceOS] ... DUYỆT ..." message sent through upstream's own send,
+  as the person who answered) -> it attached evidence and ended the task FAILED with the reason that no refund tool or
+  workflow exists. The turn after approval is a message in the chat, so it counts as the person's message in usage and
+  history. A task never reached COMPLETED live: WorkforceOS has no refund-executing tool, so FAILED was the honest outcome.
+  Declined approvals send a "TỪ CHỐI" message; that path is covered by tests only, not run live.
 - **Recall** is keyword-based, not semantic.
 - Token estimates (chars/4) are used only for context budgeting and never reported as usage.
 
@@ -49,3 +58,11 @@
   Workspace yet.
 - No AI writes the drafts yet. Drafts come from a person or from code acting as the employee.
 - Policy reasons are written in English; the chat text around them is Vietnamese.
+
+## Live test (Codex on a Mac, Dec 2026)
+Isolated data dir, real server (`dev-server.ts`, port 8899) and vite; employee bot made via `POST /api/bots` with
+`workforce` (Lễ tân, supervised); fictional guest, no real data, nothing sent outside the app. Screenshots in
+`docs/pr-screenshots/workforceos/live/`. It found and fixed four bugs that tests had hidden: the New bot employee had
+no soul (the model never called the tools), new employees stayed Offline (tools refused work), `update_task` from QUEUED
+to WAITING_* was attempted (hint and description added), and an approved task never got a turn (resume message).
+Not verified live: Claude or other engines, declined approvals, complete_task, memory tools, run_workflow, Electron app.

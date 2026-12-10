@@ -36,4 +36,4 @@ provider on the box), so the screenshot has no user line: a send is refused with
 Recorded in the PR description from `/workspace/workforceos-logs/upstream-vitest.*` (box only).
 
 ## What is not tested
-No live CUA desktop, no real model provider, no model turn answering in an employee's chat, no Electron run.
+No live CUA desktop, no Electron run. One real model turn (Codex) was run in an employee's chat: see LIMITATIONS.md, Live test. No other engine was run.
