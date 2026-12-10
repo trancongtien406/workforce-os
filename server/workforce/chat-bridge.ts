@@ -40,6 +40,13 @@ export function browserRule(apps: readonly string[]): string {
   return `Việc trên trang web cần tài khoản của người dùng (Facebook, email, trang quản trị…): dùng ${browsers.join(" hoặc ")} thật đang mở và đã đăng nhập sẵn trên máy, điều khiển bằng công cụ máy tính (This computer: mở/kích hoạt ứng dụng, chụp màn hình, bấm và gõ trong cửa sổ của nó). Không dùng trình duyệt tích hợp (agent browser) cho các trang đó, và không bảo người dùng đăng nhập vào trình duyệt tích hợp. Nếu không điều khiển được máy tính (chưa được cho phép This computer hoặc macOS chưa cấp quyền) thì dừng và báo người quản lý.`;
 }
 
+/** The place an employee's bot works from, through upstream's own bot setting: an employee whose allowed apps include the
+ * person's real browser works on This computer ("local"), which upstream treats as the person's own pick, so its turns
+ * do not stop on a per-turn "use your computer?" card. Null: leave upstream's choice (Auto) alone. */
+export function employeePlace(apps: readonly string[]): "local" | null {
+  return allowedRealBrowsers(apps).length ? "local" : null;
+}
+
 export function employeeSoul(employee: Pick<EmployeeView, "name" | "roleTitle" | "roleDescription" | "responsibilities"> & { scope?: Pick<EmployeeView["scope"], "allowedApps"> }): string {
   return [
     `Bạn là ${employee.name}, ${employee.roleTitle} (nhân viên AI trong WorkforceOS).`,
@@ -107,7 +114,8 @@ export class ChatBridge {
   attachBot(employee: EmployeeView): EmployeeBotLink {
     const existing = this.linkFor(employee.id);
     if (existing) { this.mountTools(existing); return existing; }
-    const bot = this.store.createBot({ name: employee.name, title: employee.roleTitle, description: employee.roleDescription, soul: employeeSoul(employee) });
+    const place = employeePlace(employee.scope.allowedApps);
+    const bot = this.store.createBot({ name: employee.name, title: employee.roleTitle, description: employee.roleDescription, soul: employeeSoul(employee), ...(place ? { computer: place } : {}) });
     this.link(employee.id, bot.id, bot.threadId);
     const made = { employeeId: employee.id, botId: bot.id, threadId: bot.threadId };
     this.mountTools(made);
@@ -141,6 +149,10 @@ export class ChatBridge {
     // (found in the live Codex test). Whatever New bot already wrote (a template's soul) stays, with the employee's after it.
     const soul = employeeSoul(employee);
     if (!(bot.soul ?? "").includes(soul)) this.store.patchBot(bot.id, { soul: bot.soul?.trim() ? `${bot.soul.trim()}\n\n${soul}` : soul });
+    // A bot still on Auto works on This computer when its employee is allowed the person's real browser; a place the
+    // person picked in New bot is kept.
+    const place = employeePlace(employee.scope.allowedApps);
+    if (place && (bot.computer === undefined || (bot.computer as string) === "auto")) this.store.patchBot(bot.id, { computer: place });
     const made = { employeeId: employee.id, botId: bot.id, threadId: bot.threadId };
     this.mountTools(made);
     this.onDuty(employee.id);

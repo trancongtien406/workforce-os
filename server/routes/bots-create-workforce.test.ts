@@ -75,6 +75,15 @@ describe("New bot with a WorkforceOS role", () => {
     expect(employee.state).toBe("Idle");
   });
 
+  it("puts an employee allowed the person's real browser on This computer (upstream's own place setting); others stay on Auto", async () => {
+    const fx = fixture();
+    const safari = await fx.post({ name: "Lan", workforce: { roleTemplate: "receptionist", scope: { allowedApps: ["browser", "Safari"], allowedDomains: ["facebook.com"] } } });
+    expect(safari.status, JSON.stringify(safari.body)).toBe(201);
+    expect(fx.store.bot(safari.body.bot.id)!.computer).toBe("local");
+    const web = await fx.post({ name: "Mai", workforce: { roleTemplate: "receptionist", scope: { allowedApps: ["browser", "pms"] } } });
+    expect(fx.store.bot(web.body.bot.id)!.computer).toBeUndefined();
+  });
+
   it("refuses invalid WorkforceOS fields before any bot is made; a plain New bot is unchanged", async () => {
     const fx = fixture();
     const before = fx.store.bots.length;

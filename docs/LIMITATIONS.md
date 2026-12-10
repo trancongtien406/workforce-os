@@ -127,3 +127,27 @@ Later live runs also covered declined approvals, complete_task and the memory to
   link; otherwise nothing is typed. Login pages and security checks are reported and never handled. Feed text is data.
 - **Requires Credentials:** the selectors describe the fixture's structure, not the live sites. Not wired to a
   connection or to the employee's tools yet; on a Mac the employee does this through the real browser on This computer.
+
+## Prompts before an employee can use This computer (Mac)
+Before this change, a person clicked through:
+1. macOS Privacy & Security: turn on **Screen Recording** and **Accessibility** for OpenMausBot, then relaunch.
+2. In the bot's computer panel, choose **This computer** under "Where <bot> works" (a new bot starts on Auto).
+3. On Auto, upstream asks **"use your computer?" (Allow once / Deny)** at the first screen call of **every turn**,
+   unless the bot has Full access.
+4. Tell the employee in chat to use the real browser (it picked the built-in browser and asked for a login there).
+
+Now (Integration Tested):
+- Step 2 happens at creation. An employee whose allowed apps include the person's real browser gets **This computer**
+  through upstream's own bot setting (`computer: "local"`). A place the person picked in New bot is kept.
+- Step 3 goes away. Upstream asks per turn only when Auto picked the computer; a place the person chose (here, by
+  listing their browser in the employee's allowed apps) is upstream's own "picked" case. Its control gate, takeover and
+  stop still apply.
+- Step 4 goes away: the real-browser rule above.
+- **Still required, unavoidable:**
+  - **The macOS grants (TCC).** Only the person can give them, and nothing here can or should bypass them.
+  - **Unsigned local builds.** They are ad-hoc signed with identifier "Electron", so each rebuild can lose the grants
+    (seen live Dec 10: the panel kept reporting "Screen Recording and Accessibility are required" after a rebuild and
+    relaunch). Signing local builds with one stable certificate keeps the grants across rebuilds. Not done here.
+  - Upstream's own cards for sensitive actions and WorkforceOS approval cards for outside actions stay. They are the
+    safety, not friction.
+
