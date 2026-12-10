@@ -21,6 +21,9 @@ import type { RequestAuth } from "../request-auth.ts";
 import { PASS, type RouteContext, type RouteHandler } from "./pass.ts";
 import { CommsHost, handleComms, syncApprovalDrafts } from "./workforce-comms.ts";
 import { ChatBridge, type BridgeStore } from "../workforce/chat-bridge.ts";
+import { answerMcp, employeeForToken, WORKFORCE_MCP_PATH, type McpServerHost } from "../workforce/agent-tools.ts";
+import { checkEmployeeInput } from "../workforce/employees.ts";
+import { bearerToken } from "../request-auth.ts";
 import { getDraft, listDrafts as listCommDrafts } from "../workforce/messaging/store.ts";
 import { dispatchDraft } from "../workforce/messaging/hub.ts";
 
@@ -30,9 +33,13 @@ export interface WorkforceRouteDeps {
   dataDir: string; ctx?: Ctx; orgName?: string;
   /** Upstream's store. With it, every employee is an upstream bot you chat with, and the engines report into that chat. */
   store?: BridgeStore;
+  /** Upstream's stored MCP servers: with them, each employee's bot gets its WorkforceOS tools (agent-tools.ts). */
+  mcp?: McpServerHost;
 }
 
-export interface WorkforceHost { routes: RouteHandler; resolveCard(threadId: string, requestId: string, behavior: string, message: unknown): { status: number; body: unknown } | null; bridge(): ChatBridge | null; ctx(): Ctx; orgId(): string; actor(): Actor; comms: CommsHost }
+export interface WorkforceHost { routes: RouteHandler; resolveCard(threadId: string, requestId: string, behavior: string, message: unknown, auth?: RequestAuth): { status: number; body: unknown } | null;
+  /** New bot's WorkforceOS fields (bots-create.ts deps.workforce). */
+  newBot: { check(raw: unknown): { ok: true; input: unknown } | { ok: false; error: string }; adopt(bot: { id: string; name: string }, input: unknown, auth: RequestAuth): { employeeId: string } }; bridge(): ChatBridge | null; ctx(): Ctx; orgId(): string; actor(): Actor; comms: CommsHost }
 
 const STATUS: Record<WorkforceError["code"], number> = { not_found: 404, forbidden: 403, invalid: 400, conflict: 409, killed: 423 };
 
@@ -61,7 +68,7 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
       ownerId = created.owner.id;
     }
     if (deps.store && !bridge) {
-      bridge = new ChatBridge(ctx, orgId, deps.store);
+      bridge = new ChatBridge(ctx, orgId, deps.store, deps.mcp);
       // A message draft waits on an approval like any other: deciding it from the chat card releases the send.
       bridge.onApprovalDecided = (approvalId, approved) => {
         syncApprovalDrafts(ctx!, orgId, approvalId);
@@ -176,9 +183,23 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
     throw new WorkforceError("not_found", "no such WorkforceOS endpoint");
   };
 
+  /** The employee agents' MCP endpoint (agent-tools.ts). Its bearer is the employee's own token, checked here. */
+  const mcpRoute: RouteHandler = async ({ req, res, method, json, readBody }) => {
+    if (method !== "POST") { res.writeHead(405, { allow: "POST" }); res.end(); return; }
+    boot();
+    const who = employeeForToken(ctx!, bearerToken(req.headers.authorization));
+    if (!who || who.orgId !== orgId) return json(res, 401, { error: "not a WorkforceOS employee token" });
+    const raw = await readBody(req, 256_000);
+    const frames = Array.isArray(raw) ? raw : [raw];
+    const answers = (await Promise.all(frames.map((frame) => answerMcp(ctx!, who, frame as never)))).filter((answer) => answer !== undefined);
+    if (!answers.length) { res.writeHead(202); res.end(); return; }
+    return json(res, 200, Array.isArray(raw) ? answers : answers[0]);
+  };
+
   const routes: RouteHandler = async (route) => {
-    if (route.path !== WORKFORCE_PREFIX && !route.path.startsWith(`${WORKFORCE_PREFIX}/`)) return PASS;
+    if (route.path !== WORKFORCE_MCP_PATH && route.path !== WORKFORCE_PREFIX && !route.path.startsWith(`${WORKFORCE_PREFIX}/`)) return PASS;
     try {
+      if (route.path === WORKFORCE_MCP_PATH) return await mcpRoute(route);
       await handle(route);
     } catch (error) {
       if (error instanceof WorkforceError) return route.json(route.res, STATUS[error.code], { error: error.message, code: error.code });
@@ -186,5 +207,25 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
       return route.json(route.res, 500, { error: "WorkforceOS could not do that." });
     }
   };
-  return { routes, resolveCard: (threadId, requestId, behavior, message) => { boot(); return bridge?.resolveCard(threadId, requestId, behavior, message, { kind: "user", id: ownerId }) ?? null; }, bridge: () => { boot(); return bridge; }, ctx: () => { boot(); return ctx!; }, orgId: () => { boot(); return orgId; }, actor: () => { boot(); return actor(); }, comms };
+  /** A card answer acts as the person who answered, with their WorkforceOS role (identity.ts), never as the owner by default. */
+  const resolveCard: WorkforceHost["resolveCard"] = (threadId, requestId, behavior, message, auth) => {
+    boot();
+    if (!bridge || !requestId.startsWith("wf-apr-")) return null;
+    if (!auth) return { status: 403, body: { error: "Không xác định được người trả lời." } };
+    try {
+      return bridge.resolveCard(threadId, requestId, behavior, message, resolveActor(ctx!, orgId, ownerId, identityOf(auth)));
+    } catch (error) {
+      if (error instanceof WorkforceError) return { status: STATUS[error.code], body: { error: error.message, code: error.code } };
+      throw error;
+    }
+  };
+  const newBot: WorkforceHost["newBot"] = {
+    check: (raw) => checkEmployeeInput({ name: "x", ...(raw && typeof raw === "object" ? raw : {}) }),
+    adopt: (bot, input, auth) => {
+      boot();
+      if (!bridge) throw new WorkforceError("invalid", "WorkforceOS chat is not available");
+      return { employeeId: bridge.adoptBot(resolveActor(ctx!, orgId, ownerId, identityOf(auth)), bot.id, { ...(input as CreateEmployeeInput), name: bot.name }).employee.id };
+    },
+  };
+  return { routes, resolveCard, newBot, bridge: () => { boot(); return bridge; }, ctx: () => { boot(); return ctx!; }, orgId: () => { boot(); return orgId; }, actor: () => { boot(); return actor(); }, comms };
 }

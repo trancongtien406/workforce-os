@@ -395,6 +395,20 @@ CREATE TABLE employee_bots (
 CREATE INDEX employee_bots_thread ON employee_bots(org_id, thread_id);
 `,
   },
+  {
+    version: 5,
+    name: "employee tool tokens",
+    sql: `
+CREATE TABLE employee_tool_tokens (
+  org_id TEXT NOT NULL REFERENCES organizations(id),
+  employee_id TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  server_name TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (org_id, employee_id)
+);
+`,
+  },
 ];
 
 export const ENTITY_TABLES = [

@@ -41,6 +41,13 @@ function view(row: Row): EmployeeView {
   return { ...data, id: row.id, orgId: row.org_id, name: row.name, state: row.state, stateReason: row.state_reason, departmentId: row.department_id, computerId: row.computer_id, createdAt: row.created_at, updatedAt: row.updated_at };
 }
 
+/** Validates employee fields without making one (New bot checks them before it makes the bot). */
+export function checkEmployeeInput(raw: unknown): { ok: true; input: CreateEmployeeInput } | { ok: false; error: string } {
+  const parsed = createSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") };
+  return { ok: true, input: raw as CreateEmployeeInput };
+}
+
 export function createEmployee(ctx: Ctx, orgId: string, actor: Actor, raw: CreateEmployeeInput): EmployeeView {
   requireUser(ctx, orgId, actor, "manager");
   const parsed = createSchema.safeParse(raw);
