@@ -19,12 +19,13 @@ import { identityKey, listMembers, resolveActor, setMemberRole, type AppIdentity
 import { getUser, USER_ROLES, type UserRole } from "../workforce/org.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { PASS, type RouteContext, type RouteHandler } from "./pass.ts";
+import { CommsHost, handleComms, syncApprovalDrafts } from "./workforce-comms.ts";
 
 export const WORKFORCE_PREFIX = "/api/workforce";
 
 export interface WorkforceRouteDeps { dataDir: string; ctx?: Ctx; orgName?: string }
 
-export interface WorkforceHost { routes: RouteHandler; ctx(): Ctx; orgId(): string; actor(): Actor }
+export interface WorkforceHost { routes: RouteHandler; ctx(): Ctx; orgId(): string; actor(): Actor; comms: CommsHost }
 
 const STATUS: Record<WorkforceError["code"], number> = { not_found: 404, forbidden: 403, invalid: 400, conflict: 409, killed: 423 };
 
@@ -32,6 +33,7 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
   let ctx: Ctx | undefined = deps.ctx;
   let orgId = "";
   let ownerId = "";
+  const comms = new CommsHost();
   const boot = (): void => {
     if (orgId) return;
     if (!ctx) {
@@ -105,9 +107,12 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
       if (id && sub === "decide" && method === "POST") {
         const input = await body();
         if (typeof input.approve !== "boolean") throw new WorkforceError("invalid", "approve must be true or false");
-        return json(res, 200, { approval: decideApproval(c, orgId, id, actor(), input.approve, typeof input.reason === "string" ? input.reason : "") });
+        const approval = decideApproval(c, orgId, id, actor(), input.approve, typeof input.reason === "string" ? input.reason : "");
+        syncApprovalDrafts(c, orgId, id);
+        return json(res, 200, { approval });
       }
     }
+    if (head === "comms" && await handleComms(comms, c, orgId, actor(), parts, method, body, json, res)) return;
     if (head === "me" && method === "GET") return json(res, 200, { user: getUser(c, orgId, me.id), identity: identityKey(identity) });
     if (head === "members") {
       if (method === "GET") return json(res, 200, { members: listMembers(c, orgId) });
@@ -138,5 +143,5 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
       return route.json(route.res, 500, { error: "WorkforceOS could not do that." });
     }
   };
-  return { routes, ctx: () => { boot(); return ctx!; }, orgId: () => { boot(); return orgId; }, actor: () => { boot(); return actor(); } };
+  return { routes, ctx: () => { boot(); return ctx!; }, orgId: () => { boot(); return orgId; }, actor: () => { boot(); return actor(); }, comms };
 }

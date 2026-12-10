@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { OctagonX, Plus, UsersRound } from "lucide-react";
 import type { MetricsView } from "../../shared/workforce/types";
 import { workforceApi, type Overview } from "./api";
@@ -7,6 +7,9 @@ import { EmployeeDirectory } from "./EmployeeDirectory";
 import { VI } from "./strings";
 import { TaskCenter } from "./TaskCenter";
 import { TaskDetail } from "./TaskDetail";
+import { CommsWorkspace } from "./CommsWorkspace";
+
+export type WorkforceTab = "employees" | "tasks" | "messages";
 import type { TaskEventView, TaskView } from "../../shared/workforce/types";
 
 const POLL_MS = 5000;
@@ -30,8 +33,8 @@ export function MetricsStrip({ metrics }: { metrics: MetricsView }) {
 
 export const ROLE_VI: Record<string, string> = { owner: "Chủ sở hữu", admin: "Quản trị", manager: "Quản lý", operator: "Vận hành", viewer: "Chỉ xem" };
 
-export function WorkforceView({ data, tab, onTab, onCreateOpen, actions, me, detail, onOpenTask, onCloseTask }: {
-  data: Overview; tab: "employees" | "tasks"; onTab: (tab: "employees" | "tasks") => void; onCreateOpen: () => void;
+export function WorkforceView({ data, tab, onTab, messages, onCreateOpen, actions, me, detail, onOpenTask, onCloseTask }: {
+  data: Overview; tab: WorkforceTab; onTab: (tab: WorkforceTab) => void; messages?: ReactNode; onCreateOpen: () => void;
   me?: { name: string; role: string } | null; detail?: { task: TaskView; events: TaskEventView[] } | null; onOpenTask?: (task: TaskView) => void; onCloseTask?: () => void;
   actions: { state: Parameters<typeof EmployeeDirectory>[0]["onState"]; transition: Parameters<typeof TaskCenter>[0]["onTransition"]; decide: Parameters<typeof TaskCenter>[0]["onDecide"]; create: Parameters<typeof TaskCenter>[0]["onCreate"]; kill: (on: boolean) => void };
 }) {
@@ -46,13 +49,13 @@ export function WorkforceView({ data, tab, onTab, onCreateOpen, actions, me, det
       {data.org.killSwitch && <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-[13px] text-danger">{VI.killSwitchActive}</p>}
       <MetricsStrip metrics={data.metrics} />
       <div role="tablist" className="flex gap-1 border-b border-hairline/50">
-        {(["employees", "tasks"] as const).map((id) => (
+        {(["employees", "tasks", "messages"] as const).map((id) => (
           <button key={id} role="tab" type="button" aria-selected={tab === id} onClick={() => onTab(id)} className={`-mb-px border-b-2 px-3 py-2 text-[13px] ${tab === id ? "border-accent font-medium text-ink" : "border-transparent text-ink-secondary"}`}>
             {VI.tabs[id]}{id === "tasks" && data.approvals.length ? ` · ${data.approvals.length} ${VI.tabs.approvals.toLowerCase()}` : ""}
           </button>
         ))}
       </div>
-      {tab === "employees"
+      {tab === "messages" ? messages : tab === "employees"
         ? <EmployeeDirectory employees={data.employees} tasks={data.tasks} onState={actions.state} />
         : (
           <div className={detail ? "grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]" : ""}>
@@ -64,10 +67,10 @@ export function WorkforceView({ data, tab, onTab, onCreateOpen, actions, me, det
   );
 }
 
-export function WorkforcePage({ initialTab = "employees", initialTask }: { initialTab?: "employees" | "tasks"; initialTask?: string } = {}) {
+export function WorkforcePage({ initialTab = "employees", initialTask, initialConversation }: { initialTab?: WorkforceTab; initialTask?: string; initialConversation?: string } = {}) {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"employees" | "tasks">(initialTab);
+  const [tab, setTab] = useState<WorkforceTab>(initialTab);
   const [creating, setCreating] = useState(false);
   const [me, setMe] = useState<{ name: string; role: string } | null>(null);
   const [openTask, setOpenTask] = useState<string | null>(initialTask ?? null);
@@ -99,7 +102,7 @@ export function WorkforcePage({ initialTab = "employees", initialTask }: { initi
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       {error && <p role="alert" className="mx-auto mt-4 max-w-5xl rounded-xl bg-danger/10 px-3 py-2 text-[13px] text-danger">{error}</p>}
-      <WorkforceView data={data} tab={tab} onTab={setTab} onCreateOpen={() => setCreating(true)} me={me} detail={detail} onOpenTask={(task) => setOpenTask(task.id)} onCloseTask={() => setOpenTask(null)} actions={{
+      <WorkforceView data={data} tab={tab} onTab={setTab} messages={<CommsWorkspace employees={data.employees} {...(initialConversation ? { initialConversation } : {})} />} onCreateOpen={() => setCreating(true)} me={me} detail={detail} onOpenTask={(task) => setOpenTask(task.id)} onCloseTask={() => setOpenTask(null)} actions={{
         state: (employee, to) => run(workforceApi.setEmployeeState(employee.id, to)),
         transition: (task, to) => run(workforceApi.transitionTask(task, to)),
         decide: (approval, approve) => run(workforceApi.decideApproval(approval.id, approve)),

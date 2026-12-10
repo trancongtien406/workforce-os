@@ -96,3 +96,55 @@ describe("WorkforceOS UI", () => {
     expect(html(TaskDetail, { task: task(), events: [], employeeName: null, onClose: () => {} })).toContain("Chưa có bằng chứng");
   });
 });
+
+describe("Communication Workspace UI", async () => {
+  const { CommsView, ConnectionList } = await import("./CommsWorkspace");
+  const conn = (status: string, over = {}) => ({ id: `c_${status}`, channel: status === "sandbox" ? "sandbox" : "zalo_web", name: `K ${status}`, status, detail: "d", checkedAt: null, requiresCredentials: status !== "sandbox", ...over }) as never;
+  const conversation = { id: "conv_1", connectionId: "c_sandbox", channel: "sandbox", externalId: "t1", customerName: "Chị Mai", customerRef: null, employeeId: "emp_1", status: "waiting_approval", control: "approval_required", consent: "unknown", unread: 2, lastMessageAt: 0, lastPreview: "Cho chị đặt phòng", taskId: "task_1" } as const;
+  const noop = { onDraft: () => {}, onSubmit: () => {}, onSend: () => {}, onControl: () => {} };
+
+  it("shows every connection state honestly, with the credentials note only where it applies", () => {
+    const out = html(ConnectionList, { connections: ["connected", "disconnected", "requires_authentication", "unsupported", "sandbox"].map((s) => conn(s)) });
+    for (const label of ["Đã kết nối", "Mất kết nối", "Cần đăng nhập", "Chưa hỗ trợ", "Sandbox"]) expect(out).toContain(label);
+    expect(out.match(/Cần chủ sở hữu tự đăng nhập/g)).toHaveLength(3);
+    expect(out).toContain("chưa kiểm tra");
+  });
+
+  it("renders conversations, history, drafts with policy reasons, and the handoff control", () => {
+    const detail = {
+      conversation, connection: conn("sandbox"),
+      messages: [
+        { id: "m1", conversationId: "conv_1", direction: "inbound", externalId: "x", author: "Chị Mai", text: "Cho chị đặt phòng", at: 0, status: "received", byHuman: false, injectionSuspected: true },
+        { id: "m2", conversationId: "conv_1", direction: "outbound", externalId: null, author: "Quản lý", text: "Chào chị", at: 0, status: "verified", byHuman: true, injectionSuspected: false },
+      ],
+      drafts: [
+        { id: "d1", conversationId: "conv_1", taskId: "task_1", employeeId: "emp_1", text: "Dạ còn phòng ạ", status: "pending_approval", approvalId: "a", reasons: ["messaging policy passed", "conversation is approval_required"], createdAt: 0, sentMessageId: null },
+        { id: "d2", conversationId: "conv_1", taskId: null, employeeId: null, text: "STK 0123", status: "blocked", approvalId: null, reasons: ["content rule"], createdAt: 0, sentMessageId: null },
+        { id: "d3", conversationId: "conv_1", taskId: null, employeeId: null, text: "Ok", status: "approved", approvalId: null, reasons: [], createdAt: 0, sentMessageId: null },
+      ],
+    } as never;
+    const out = html(CommsView, { data: { connections: [conn("sandbox")], conversations: [conversation as never], policy: {} as never, drafts: [] }, employees: [employee()], selected: "conv_1", detail, onSelect: () => {}, actions: noop });
+    expect(out).toContain("Chị Mai");
+    expect(out).toContain("Cần phê duyệt");
+    expect(out).toContain("Phụ trách: Lan");
+    expect(out).toContain("nghi chứa lệnh lạ");
+    expect(out).toContain("người gửi trực tiếp");
+    expect(out).toContain("Đã xác minh");
+    expect(out).toContain("conversation is approval_required");
+    expect(out).toContain('data-draft-status="blocked"');
+    expect(out).toContain("Gửi qua kênh");
+    expect(out).toContain("Chuyển cho người");
+    const handed = html(CommsView, { data: { connections: [], conversations: [], policy: {} as never, drafts: [] }, employees: [], selected: "conv_1", detail: { ...(detail as object), conversation: { ...conversation, control: "human_controlled", status: "handed_off" }, drafts: [] } as never, onSelect: () => {}, actions: noop });
+    expect(handed).toContain("Người đang xử lý");
+    expect(handed).not.toContain("Soạn trả lời");
+    expect(handed).toContain("Chưa có hội thoại nào");
+  });
+
+  it("API client calls the comms routes", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ draft: { id: "d" } }), { status: 200 }));
+    await workforceApi.submitDraft("d 1");
+    expect(fetchMock.mock.calls.at(-1)![0]).toBe("/api/workforce/comms/drafts/d%201/submit");
+    await workforceApi.setControl("c", "human_controlled");
+    expect(JSON.parse(fetchMock.mock.calls.at(-1)![1].body)).toMatchObject({ control: "human_controlled" });
+  });
+});

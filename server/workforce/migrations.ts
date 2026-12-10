@@ -299,10 +299,90 @@ CREATE TABLE email_seen (
 );
 `,
   },
+  {
+    version: 3,
+    name: "communication workspace",
+    sql: `
+CREATE TABLE comm_connections (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL REFERENCES organizations(id),
+  channel TEXT NOT NULL,
+  name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'disconnected',
+  detail TEXT NOT NULL DEFAULT '',
+  requires_credentials INTEGER NOT NULL DEFAULT 1,
+  checked_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX comm_connections_org ON comm_connections(org_id);
+CREATE TABLE comm_conversations (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL REFERENCES organizations(id),
+  connection_id TEXT NOT NULL REFERENCES comm_connections(id),
+  external_id TEXT NOT NULL,
+  customer_name TEXT NOT NULL DEFAULT '',
+  customer_ref TEXT,
+  employee_id TEXT REFERENCES employees(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  control TEXT NOT NULL DEFAULT 'approval_required',
+  consent TEXT NOT NULL DEFAULT 'unknown',
+  unread INTEGER NOT NULL DEFAULT 0,
+  last_message_at INTEGER,
+  last_preview TEXT NOT NULL DEFAULT '',
+  task_id TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE (org_id, connection_id, external_id)
+);
+CREATE TABLE comm_messages (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL REFERENCES organizations(id),
+  conversation_id TEXT NOT NULL REFERENCES comm_conversations(id) ON DELETE CASCADE,
+  direction TEXT NOT NULL,
+  external_id TEXT,
+  fingerprint TEXT NOT NULL,
+  author TEXT NOT NULL DEFAULT '',
+  text TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  by_human INTEGER NOT NULL DEFAULT 0,
+  injection INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (org_id, conversation_id, fingerprint)
+);
+CREATE INDEX comm_messages_conv ON comm_messages(org_id, conversation_id, at);
+CREATE TABLE comm_drafts (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL REFERENCES organizations(id),
+  conversation_id TEXT NOT NULL REFERENCES comm_conversations(id) ON DELETE CASCADE,
+  task_id TEXT,
+  employee_id TEXT,
+  text TEXT NOT NULL,
+  status TEXT NOT NULL,
+  approval_id TEXT,
+  reasons TEXT NOT NULL DEFAULT '[]',
+  sent_message_id TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX comm_drafts_conv ON comm_drafts(org_id, conversation_id);
+CREATE TABLE comm_sends (
+  org_id TEXT NOT NULL REFERENCES organizations(id),
+  conversation_id TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+CREATE INDEX comm_sends_org ON comm_sends(org_id, at);
+CREATE TABLE comm_settings (
+  org_id TEXT PRIMARY KEY REFERENCES organizations(id),
+  policy TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+`,
+  },
 ];
 
 export const ENTITY_TABLES = [
   "organizations", "users", "employees", "tasks", "task_events", "memories", "workflows", "workflow_versions", "workflow_executions",
-  "computer_sessions", "permissions", "policies", "approvals", "credential_refs", "usage_metrics", "audit_events", ...GENERIC_TABLES,
+  "computer_sessions", "permissions", "policies", "approvals", "credential_refs", "usage_metrics", "audit_events", "comm_connections", "comm_conversations", "comm_messages", "comm_drafts", ...GENERIC_TABLES,
 ] as const;
 export { GENERIC_TABLES };

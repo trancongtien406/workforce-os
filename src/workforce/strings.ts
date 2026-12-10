@@ -4,7 +4,7 @@ import type { EmployeeState, TaskPriority, TaskState } from "../../shared/workfo
 export const VI = {
   title: "Nhân viên số",
   subtitle: "Quản lý nhân viên AI, công việc và phê duyệt của tổ chức",
-  tabs: { employees: "Nhân viên", tasks: "Công việc", approvals: "Phê duyệt" },
+  tabs: { employees: "Nhân viên", tasks: "Công việc", messages: "Tin nhắn", approvals: "Phê duyệt" },
   createEmployee: "Tạo nhân viên",
   noEmployees: "Chưa có nhân viên nào. Tạo nhân viên đầu tiên từ một mẫu vai trò.",
   noTasks: "Chưa có công việc nào.",
@@ -54,4 +54,43 @@ export const SENSITIVE_VI: Record<string, string> = {
   payment: "Thanh toán", money_transfer: "Chuyển tiền", refund: "Hoàn tiền", contract_sign: "Ký hợp đồng", data_delete: "Xóa dữ liệu",
   permission_change: "Đổi quyền", sensitive_data_export: "Xuất dữ liệu nhạy cảm", policy_change: "Đổi chính sách",
   commitment_beyond_authority: "Cam kết vượt thẩm quyền", irreversible: "Hành động không hoàn tác được",
+};
+
+/** Communication Workspace labels. Every state has a plain Vietnamese name; nothing is shown as connected unless a
+ * live check said so. */
+export const COMMS_VI = {
+  connections: "Kênh kết nối",
+  conversations: "Hội thoại",
+  noConversations: "Chưa có hội thoại nào. Tin nhắn mới từ kênh đã kết nối sẽ hiện ở đây.",
+  pickConversation: "Chọn một hội thoại để xem lịch sử, bản nháp và phê duyệt.",
+  history: "Lịch sử",
+  drafts: "Bản nháp và phê duyệt",
+  writeReply: "Soạn trả lời",
+  saveDraft: "Lưu nháp",
+  submit: "Gửi duyệt / kiểm tra chính sách",
+  send: "Gửi qua kênh",
+  handoff: "Chuyển cho người",
+  returnToAi: "Trả lại cho AI (cần duyệt)",
+  assigned: "Phụ trách",
+  unassigned: "Chưa giao",
+  customer: "Khách hàng",
+  byHuman: "người gửi trực tiếp",
+  injection: "nghi chứa lệnh lạ",
+  requiresCredentials: "Cần chủ sở hữu tự đăng nhập",
+  lastChecked: "Kiểm tra lúc",
+  never: "chưa kiểm tra",
+  status: {
+    connected: "Đã kết nối", disconnected: "Mất kết nối", requires_authentication: "Cần đăng nhập", unsupported: "Chưa hỗ trợ", sandbox: "Sandbox",
+  } as Record<string, string>,
+  control: {
+    manual: "Thủ công", approval_required: "Cần phê duyệt", automatic: "Tự động", human_controlled: "Người đang xử lý",
+  } as Record<string, string>,
+  conversationStatus: {
+    open: "Đang mở", waiting_approval: "Chờ duyệt", waiting_customer: "Chờ khách", handed_off: "Đã chuyển người", closed: "Đã đóng",
+  } as Record<string, string>,
+  draftStatus: {
+    draft: "Nháp", pending_approval: "Chờ duyệt", approved: "Đã duyệt", rejected: "Bị từ chối", blocked: "Bị chặn", sent: "Đã gửi", failed: "Gửi lỗi",
+  } as Record<string, string>,
+  messageStatus: { received: "Đã nhận", sent: "Đã gửi", verified: "Đã xác minh", failed: "Lỗi" } as Record<string, string>,
+  channel: { zalo_web: "Zalo Web", email: "Email", sandbox: "Sandbox" } as Record<string, string>,
 };

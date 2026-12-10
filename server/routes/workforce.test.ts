@@ -90,4 +90,32 @@ describe("/api/workforce", () => {
     const first = (await call("")).body.org.id;
     expect(again.orgId()).toBe(first);
   });
+  it("communication workspace: sandbox inbound -> task, draft -> approval -> send; Zalo honest about sign-in", async () => {
+    const lan = (await call("/employees", { method: "POST", body: { name: "Hà", roleTemplate: "receptionist" } })).body.employee;
+    const sandbox = (await call("/comms/connections", { method: "POST", body: { channel: "sandbox", name: "Thử nghiệm" } })).body.connection;
+    expect(sandbox.status).toBe("sandbox");
+    const zalo = (await call("/comms/connections", { method: "POST", body: { channel: "zalo_web", name: "Zalo OA" } })).body.connection;
+    expect(zalo).toMatchObject({ status: "requires_authentication", requiresCredentials: true });
+    expect((await call("/comms/connections", { method: "POST", body: { channel: "email", name: "Mail" } })).body.connection.status).toBe("unsupported");
+    expect((await call(`/comms/connections/${zalo.id}/poll`, { method: "POST", body: {} })).status).toBe(409);
+    expect((await call(`/comms/connections/${zalo.id}/attach`, { method: "POST", body: { devtools: "http://203.0.113.5:9222" } })).body.connection.status).toBe("disconnected");
+    await call(`/comms/sandbox/${sandbox.id}/inbound`, { method: "POST", body: { thread: "t1", name: "Chị Mai", text: "Cho chị đặt phòng 2 đêm" } });
+    const polled = await call(`/comms/connections/${sandbox.id}/poll`, { method: "POST", body: { employeeId: lan.id } });
+    expect(polled.body.routed).toEqual([expect.objectContaining({ reason: "new task" })]);
+    const conversationId = polled.body.routed[0].conversationId;
+    // A viewer can read but not write.
+    expect((await call(`/comms/conversations/${conversationId}`, { as: "viewer@x.vn" })).status).toBe(200);
+    expect((await call(`/comms/conversations/${conversationId}/drafts`, { method: "POST", body: { text: "Dạ" }, as: "viewer@x.vn" })).status).toBe(403);
+    const draft = (await call(`/comms/conversations/${conversationId}/drafts`, { method: "POST", body: { text: "Dạ em giữ phòng cho chị ạ" } })).body.draft;
+    // The owner writing is the approver; the send goes through policy and is verified in the channel.
+    expect((await call(`/comms/drafts/${draft.id}/submit`, { method: "POST" })).body.draft.status).toBe("approved");
+    const sent = await call(`/comms/drafts/${draft.id}/send`, { method: "POST" });
+    expect(sent.body.draft.status).toBe("sent");
+    const detail = await call(`/comms/conversations/${conversationId}`);
+    expect(detail.body.messages.map((m: { status: string }) => m.status)).toEqual(["received", "verified"]);
+    expect((await call(`/comms/conversations/${conversationId}/control`, { method: "POST", body: { control: "human_controlled" } })).body.conversation.status).toBe("handed_off");
+    const overview = await call("/comms");
+    expect(overview.body.policy.defaultControl).toBe("approval_required");
+    expect(overview.body.connections).toHaveLength(3);
+  });
 });
