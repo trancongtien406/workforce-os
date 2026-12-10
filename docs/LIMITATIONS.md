@@ -341,3 +341,18 @@ Owner (pt29u): "ở đây ko cần gì tạo key nữa, tôi nghĩ chỉ cần b
   - Unload: `launchctl bootout gui/$(id -u)/com.workforceos.zalo-call-watch`
   - Load again: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.workforceos.zalo-call-watch.plist`
   - Turn off without unloading: set `"enabled": false` in `~/wfos-cua/zalo-call/watch.json`, or use the in-app switch.
+
+### Zalo call: first real incoming calls (Dec 10, 23:40 and 23:42)
+
+| Item | Status |
+| --- | --- |
+| Zalo rings (ZaloCall helper plays the ringtone) and the watch job sees it: ZaloCall output running, mic closed | Live Tested (twice, from the log) |
+| Audio fallback no longer treats the ringtone as a connected call: needs the ZaloCall mic open AND output (`classify_audio`, unit-tested) | Live Tested for the false positive (the old build played the clip into BlackHole during the ring at 23:40:52 and 23:42:12); the fix itself Not yet live tested |
+| `zalo-ax` ring detection: dialog text "Cuộc gọi thoại/video đến" in a ZaloCall window maps to `ringing` | Not yet live tested (needs Accessibility under launchd) |
+| Auto-save of a full AX dump to `logs/ax-dump-*.json` when a ZaloCall window appears or content changes, and before every press | Not yet live tested |
+| Answer press: candidates by label/description, then AXDefaultButton, then actionable children (all logged as `press_candidates`) | Not yet live tested, Requires a real call |
+| Accessibility for the launchd-spawned `zalo-ax` | NOT granted: `zalo-ax trusted` from a one-shot LaunchAgent at 23:42 and the watch job at 23:45 both returned `trusted:false` (the same binary from the shell is trusted). Requires one macOS grant. |
+| Caller speech recorded | Not yet live tested: both recordings (34 s and 42 s) contain only the ringtone; nobody answered |
+| System-audio capture (zalo-tap) under launchd | Live Tested: the recordings have real ringtone audio at about -16 dBFS |
+
+If Accessibility stays untrusted, the watch job logs `ax reader_exited` every 15 s and the audio fallback still plays and records the clip, but it cannot press Answer.
