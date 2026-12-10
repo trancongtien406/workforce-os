@@ -17,7 +17,10 @@ try {
   await page.send("Page.navigate", { url });
   await new Promise((r) => setTimeout(r, Number(wait)));
   for (const text of (clickText ?? "").split("|").filter(Boolean)) {
-    await page.evaluate(`(() => { const hits = [...document.querySelectorAll("button,a,label,[role=button],[role=link],li")].filter((n) => n.textContent?.trim() === ${JSON.stringify(text)} || n.textContent?.trim().startsWith(${JSON.stringify(text)})); const el = hits.sort((a, b) => a.textContent.length - b.textContent.length)[0]; el?.click(); return !!el; })()`);
+    const clicked = await page.evaluate(`(() => { const hits = [...document.querySelectorAll("button,a,label,[role=button],[role=link],[role=menuitem],li")].filter((n) => [n.textContent, n.getAttribute("aria-label"), n.getAttribute("title")].some((v) => v?.trim() === ${JSON.stringify(text)} || v?.trim().startsWith(${JSON.stringify(text)}))); const el = hits.sort((a, b) => a.textContent.length - b.textContent.length)[0]; el?.click(); return !!el; })()`);
+    console.log("click", JSON.stringify(text), clicked ? "ok" : "not found");
+    const pick = /^select:([^=]+)=(.*)$/.exec(text);
+    if (pick) await page.evaluate(`(() => { const s = [...document.querySelectorAll("select")].find((x) => x.closest("label")?.textContent?.trim().startsWith(${JSON.stringify(pick[1])})); if (!s) return false; const o = [...s.options].find((o) => o.textContent?.trim() === ${JSON.stringify(pick[2])}); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`).then((ok) => console.log("select", pick[1], ok ? "ok" : "not found"));
     await new Promise((r) => setTimeout(r, 3500));
   }
   const shot = await page.send("Page.captureScreenshot", { format: "png" }) as { data: string };
