@@ -26,6 +26,8 @@ export async function createConfiguredBot(
   approvals = desktopApprovalBridge(),
   visibility?: BotVisibility,
   reportsTo?: string,
+  /** WorkforceOS: the bot is also an AI employee with this role, scope, autonomy and approval policy. */
+  workforce?: Record<string, unknown>,
 ): Promise<{ bot: Bot; warnings: string[]; paused?: true }> {
   const template = await preparedBotTemplate(draft);
   const { chiefOfStaff, managedSections, toolScope, modelSelection, ...profile } = template.profile;
@@ -37,7 +39,7 @@ export async function createConfiguredBot(
       description: profile.description, ...chosenAi, section: profile.section,
       useDefaults: false, ...(visibility !== undefined ? { visibility } : {}), ...(reportsTo ? { reportsTo } : {}),
       ...(Object.hasOwn(template.profile, "toolScope") ? { settings: { toolScope } } : {}),
-      ...(preset ? { preset: preset.id } : {}) }),
+      ...(preset ? { preset: preset.id } : {}), ...(workforce ? { workforce } : {}) }),
   });
   let bot = response.bot;
   const routines: Array<{ id: string; enabled: boolean }> = [];
