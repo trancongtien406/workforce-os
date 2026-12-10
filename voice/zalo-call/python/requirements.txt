@@ -1,0 +1,3 @@
+pipecat-ai[silero,mlx-whisper,whisper,openai]==1.18.0
+sounddevice
+numpy
