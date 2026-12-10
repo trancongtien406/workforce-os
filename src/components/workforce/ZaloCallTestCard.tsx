@@ -12,7 +12,7 @@ const BASE = "/api/workforce/zalo-call";
 type Job = { pid: number; kind: string; clip: string; since: string } | null;
 export type ZaloStatus = {
   macos?: string; home?: string; log_file?: string; blackhole?: { found: boolean; name?: string | null }; helpers?: Record<string, boolean>;
-  zalo_running?: boolean; accessibility_trusted?: boolean | null; call_state?: string | null; clips?: string[]; recordings?: string[]; job?: Job;
+  zalo_running?: boolean; accessibility_trusted?: boolean | null; call_state?: string | null; clips?: string[]; recordings?: string[]; job?: Job; watch?: { enabled: boolean; auto_answer: boolean; clip: string }; launch_agent?: boolean;
 };
 type LogLine = { ts?: string; stage?: string; event?: string; raw?: string; [key: string]: unknown };
 
@@ -59,7 +59,7 @@ export function ZaloCallTestCard() {
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [clip, setClip] = useState("");
-  const [answer, setAnswer] = useState(false);
+  const [answer, setAnswer] = useState(true); // Tiến (t33u): auto-answer on by default
   const [log, setLog] = useState<{ file: string; lines: LogLine[] }>({ file: "", lines: [] });
   const [player, setPlayer] = useState<{ name: string; url: string } | null>(null);
   const [recording, setRecording] = useState(false);
@@ -111,7 +111,9 @@ export function ZaloCallTestCard() {
   };
 
   const job = status?.job ?? null;
-  const watching = job?.kind === "watch";
+  // With the LaunchAgent the switch is the saved setting (watch.json); otherwise whether a watch job runs.
+  const watching = status?.launch_agent ? status.watch?.enabled !== false : job?.kind === "watch";
+  const agent = Boolean(status?.launch_agent);
   return <div className="rounded-xl bg-card p-4" data-zalo-call-test>
     <div className="text-[15px] font-medium text-ink">Cuộc gọi Zalo (thử nghiệm)</div>
     <div className="mt-0.5 text-[13px] text-ink-secondary">Phát một đoạn ghi âm vào cuộc gọi Zalo qua BlackHole 2ch (chọn BlackHole 2ch làm micro trong Zalo) và ghi lại tiếng bên kia vào máy này. Chỉ thử với người quen, không gọi đi hàng loạt.</div>
@@ -147,10 +149,11 @@ export function ZaloCallTestCard() {
     <div className="mt-3 flex items-center gap-3">
       <div className="min-w-0 flex-1 text-[13px] text-ink">Tự phát khi cuộc gọi kết nối
         <div className="text-ink-secondary">Theo dõi cửa sổ gọi Zalo; khi đã kết nối thì phát đoạn trên và ghi âm tới khi kết thúc.</div>
-        <label className="mt-1 flex items-center gap-1.5 text-ink-secondary"><input type="checkbox" className="accent-accent" checked={answer} disabled={watching} onChange={(event) => setAnswer(event.target.checked)} />Tự bấm nghe khi có cuộc gọi đến</label>
+        <label className="mt-1 flex items-center gap-1.5 text-ink-secondary"><input type="checkbox" className="accent-accent" checked={agent ? status?.watch?.auto_answer !== false : answer} disabled={watching && !agent}
+          onChange={(event) => { setAnswer(event.target.checked); if (agent) void act("Tự bấm nghe", "watch-settings", { auto_answer: event.target.checked }); }} />Tự bấm nghe khi có cuộc gọi đến</label>
       </div>
       <Switch checked={watching} aria-label="Tự phát khi cuộc gọi kết nối" disabled={busy || (!watching && (!clip || Boolean(job)))}
-        onClick={() => void (watching ? act("Tắt theo dõi", "stop") : act("Bật theo dõi", "watch", { clip, answer }))} />
+        onClick={() => void (watching ? act("Tắt theo dõi", agent ? "watch-settings" : "stop", { enabled: false }) : act("Bật theo dõi", agent ? "watch-settings" : "watch", agent ? { enabled: true } : { clip, answer }))} />
     </div>
     {job && <div className="mt-2 text-[13px] text-ink-secondary">Đang chạy: {job.kind === "watch" ? "theo dõi cuộc gọi" : job.kind === "play" ? "phát + ghi âm" : job.kind} · {job.clip} · từ {job.since.slice(11, 19)}</div>}
     {note && <div className="mt-2 text-[13px] text-ink-secondary">{note}</div>}

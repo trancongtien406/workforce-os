@@ -61,6 +61,18 @@ function otherClipJobs(known: number): Promise<number[]> {
   return new Promise((resolve) => execFile("ps", ["-axo", "pid=,command="], (error, out) => resolve(error ? [] : parseClipJobs(String(out), zaloCallHome(), known))));
 }
 
+export interface WatchSettings { enabled: boolean; auto_answer: boolean; clip: string }
+/** <home>/watch.json: on by default (Tiến, t33u: auto-play and auto-answer on, no buttons to press). */
+export function readWatchSettings(home: string): WatchSettings {
+  const defaults: WatchSettings = { enabled: true, auto_answer: true, clip: "mau-mac-dinh.wav" };
+  try {
+    const raw = JSON.parse(readFileSync(join(home, "watch.json"), "utf8")) as Partial<WatchSettings>;
+    return { enabled: raw.enabled !== false, auto_answer: raw.auto_answer !== false, clip: typeof raw.clip === "string" && FILE_NAME.test(raw.clip) ? raw.clip : defaults.clip };
+  } catch { return defaults; }
+}
+export const LAUNCH_AGENT_LABEL = "com.workforceos.zalo-call-watch";
+function launchAgentInstalled(): boolean { return existsSync(join(homedir(), "Library", "LaunchAgents", `${LAUNCH_AGENT_LABEL}.plist`)); }
+
 interface Job { pid: number; kind: string; clip: string; since: string }
 
 export function readJob(home: string, alive: (pid: number) => boolean = isAlive): Job | null {
@@ -89,7 +101,8 @@ export function createZaloCallRoute(home: () => string = () => zaloCallHome()) {
     if (sub === "status" && method === "GET") {
       const { out, err, code } = await run(["status"], 20_000);
       const status = lastJson(out);
-      return json(res, status ? 200 : 500, status ? { ...(status as object), job: readJob(h) } : { error: "Không đọc được trạng thái.", code, stderr: err.slice(-500) });
+      return json(res, status ? 200 : 500, status ? { ...(status as object), job: readJob(h), watch: readWatchSettings(h), launch_agent: launchAgentInstalled() }
+        : { error: "Không đọc được trạng thái.", code, stderr: err.slice(-500) });
     }
     if (sub === "log" && method === "GET") {
       const file = todayLog(h);
@@ -123,6 +136,27 @@ export function createZaloCallRoute(home: () => string = () => zaloCallHome()) {
       const input = await readBody(req);
       const { out, err, code } = await run(jobArgs("verify", input?.clip), 120_000);
       return json(res, code === 0 ? 200 : 500, code === 0 ? lastJson(out) : { error: "Kiểm tra BlackHole thất bại.", stderr: err.slice(-500) });
+    }
+    if (sub === "watch-settings" && method === "POST") {
+      // The in-app switches: the LaunchAgent supervisor re-reads <home>/watch.json every 2 s.
+      const input = await readBody(req);
+      const next = { ...readWatchSettings(h) };
+      if (typeof input?.enabled === "boolean") next.enabled = input.enabled;
+      if (typeof input?.auto_answer === "boolean") next.auto_answer = input.auto_answer;
+      if (typeof input?.clip === "string" && FILE_NAME.test(input.clip)) next.clip = input.clip;
+      writeFileSync(join(h, "watch.json"), JSON.stringify(next, null, 1), { mode: 0o600 });
+      return json(res, 200, { watch: next, launch_agent: launchAgentInstalled() });
+    }
+    if (sub === "watch" && method === "POST" && launchAgentInstalled()) {
+      const input = await readBody(req);
+      const next = { ...readWatchSettings(h), enabled: true, ...(typeof input?.answer === "boolean" ? { auto_answer: input.answer } : {}) };
+      writeFileSync(join(h, "watch.json"), JSON.stringify(next, null, 1), { mode: 0o600 });
+      return json(res, 200, { started: "watch", via: "launch-agent", watch: next });
+    }
+    if (sub === "stop" && method === "POST" && launchAgentInstalled() && readJob(h)?.kind !== "play") {
+      const next = { ...readWatchSettings(h), enabled: false };
+      writeFileSync(join(h, "watch.json"), JSON.stringify(next, null, 1), { mode: 0o600 });
+      return json(res, 200, { stopped: true, via: "launch-agent", watch: next });
     }
     if ((sub === "play" || sub === "watch") && method === "POST") {
       const input = await readBody(req);

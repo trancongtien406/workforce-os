@@ -176,6 +176,27 @@ async def play_and_record(home: Path, clip: Path, settings, log, *, record_tail_
     return {"clip": str(clip), "recording": result}
 
 
+async def audio_state(home: Path) -> dict | None:
+    """Runs `zalo-tap --audio-state` (read-only, no tap): Zalo audio processes' output/input running, devices in use."""
+    try:
+        proc = await asyncio.create_subprocess_exec(str(home / "bin" / "zalo-tap"), "--audio-state",
+                                                    stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+        _, err = await asyncio.wait_for(proc.communicate(), 5)
+    except (OSError, asyncio.TimeoutError):
+        return None
+    for line in err.decode(errors="replace").splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if event.get("event") == "audio_state":
+            procs = event.get("zalo_processes") or []
+            devices = event.get("devices") or []
+            return {"zalo_processes": procs, "zalo_audio_active": any(p.get("output_running") or p.get("input_running") for p in procs),
+                    "blackhole_in_use": any("blackhole 2ch" in str(d.get("name", "")).lower() and d.get("running_somewhere") for d in devices)}
+    return None
+
+
 async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool, stop: asyncio.Event) -> None:
     """Armed mode: watch the Zalo call window (AX); when a call is connected, play the clip and record until it ends.
     Presses Answer on an incoming call only when answer=True (the in-app switch)."""
@@ -200,7 +221,29 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
             await asyncio.sleep(0.8)  # let Zalo open the audio path
             running = asyncio.create_task(play_and_record(home, clip, settings, log, record_tail_s=3600, stop=call_stop))
         elif state in ("ended", "none") and call_stop is not None and not call_stop.is_set():
+            if audio_call["on"]:
+                log("watch", "ended_ignored", state=state, reason="audio fallback still sees the Zalo call audio"); return
             log("watch", "call_ended", state=state); call_stop.set()
+
+    audio_call = {"on": False}
+
+    async def watch_audio() -> None:
+        """Audio fallback: the call helper (com.vng.zalo.zalocall) playing or recording audio means a call is connected,
+        even when Accessibility shows no call window (seen Dec 10, 23:12: ax said idle during a real call)."""
+        hits = 0
+        while True:
+            state = await audio_state(home)
+            active = bool(state and state.get("zalo_audio_active"))
+            hits = hits + 1 if active else 0
+            if hits >= 2 and not audio_call["on"]:
+                audio_call["on"] = True
+                log("audio", "call_active", source="zalo-tap --audio-state", zalo_processes=state.get("zalo_processes"), blackhole_in_use=state.get("blackhole_in_use"))
+                await on_state("in_call")
+            elif not active and audio_call["on"]:
+                audio_call["on"] = False
+                log("audio", "call_inactive", source="zalo-tap --audio-state")
+                await on_state("ended")
+            await asyncio.sleep(1.0)
 
     async def read_ax() -> None:
         assert ax.stdout
@@ -217,8 +260,10 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
                 await on_state(str(event.get("state")))
 
     reader = asyncio.create_task(read_ax())
+    audio = asyncio.create_task(watch_audio())
     await stop.wait()
     log("watch", "stopping")
+    audio.cancel()
     if call_stop:
         call_stop.set()
     if running:

@@ -54,3 +54,16 @@ describe("duplicate clip jobs", () => {
     expect(parseClipJobs(ps, "/Users/mac/wfos-cua/zalo-call", 200)).toEqual([100]);
   });
 });
+
+describe("watch settings (LaunchAgent)", () => {
+  it("defaults to auto-play and auto-answer on, and reads the file", async () => {
+    const { readWatchSettings } = await import("./zalo-call.ts");
+    const { mkdtempSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const home = mkdtempSync(join(tmpdir(), "zalo-watch-"));
+    expect(readWatchSettings(home)).toEqual({ enabled: true, auto_answer: true, clip: "mau-mac-dinh.wav" });
+    writeFileSync(join(home, "watch.json"), JSON.stringify({ enabled: false, clip: "../x.wav" }));
+    expect(readWatchSettings(home)).toEqual({ enabled: false, auto_answer: true, clip: "mau-mac-dinh.wav" });
+  });
+});

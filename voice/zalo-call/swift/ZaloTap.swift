@@ -21,7 +21,7 @@ func log(_ event: String, _ fields: [String: Any] = [:]) {
 }
 func fail(_ message: String, _ status: OSStatus = 0) -> Never { log("error", ["message": message, "osstatus": Int(status)]); exit(1) }
 
-var bundlePrefix = "com.vng.zalo", outRate = 16000.0, seconds = 0.0, listOnly = false, wantPid: Int32 = 0, waitSeconds = 0.0
+var bundlePrefix = "com.vng.zalo", outRate = 16000.0, seconds = 0.0, listOnly = false, wantPid: Int32 = 0, waitSeconds = 0.0, audioStateOnly = false
 var args = CommandLine.arguments.dropFirst().makeIterator()
 while let arg = args.next() {
   switch arg {
@@ -31,6 +31,7 @@ while let arg = args.next() {
   case "--list": listOnly = true
   case "--pid": wantPid = Int32(args.next() ?? "") ?? 0
   case "--wait": waitSeconds = Double(args.next() ?? "") ?? 0
+  case "--audio-state": audioStateOnly = true
   default: fail("unknown argument \(arg)")
   }
 }
@@ -78,6 +79,20 @@ if targets.isEmpty && waitSeconds > 0 && !listOnly {
 }
 log("processes", ["bundle_prefix": bundlePrefix, "pid": Int(wantPid), "matched": targets.map { ["object": Int($0.0), "bundle": $0.1, "pid": Int($0.2), "playing": $0.3] }, "audio_processes_total": processes.count,
   "all": listOnly ? processes.map { "\($0.1.isEmpty ? "?" : $0.1)#\($0.2)\($0.3 ? "*" : "")" } : []])
+if audioStateOnly {
+  // Read-only: is a Zalo audio process (ZaloCall) playing or recording, and is each audio device in use (e.g. BlackHole
+  // being read as Zalo's microphone)? No tap is created, so no audio-capture permission is involved.
+  let procs = audioProcesses().filter { $0.1.hasPrefix(bundlePrefix) }.map { id -> [String: Any] in
+    let input = (getProperty(id.0, kAudioProcessPropertyIsRunningInput, UInt32(0)) ?? 0) != 0
+    return ["bundle": id.1, "pid": Int(id.2), "output_running": id.3, "input_running": input]
+  }
+  let devices = getArray(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDevices).map { id -> [String: Any] in
+    ["name": getString(id, kAudioObjectPropertyName) ?? "", "uid": getString(id, kAudioDevicePropertyDeviceUID) ?? "",
+     "running_somewhere": (getProperty(id, kAudioDevicePropertyDeviceIsRunningSomewhere, UInt32(0)) ?? 0) != 0]
+  }
+  log("audio_state", ["zalo_processes": procs, "devices": devices])
+  exit(0)
+}
 if listOnly { exit(0) }
 guard !targets.isEmpty else { fail("no audio process of \(wantPid != 0 ? "pid \(wantPid)" : bundlePrefix) is known to Core Audio (is the app running and has it opened audio?)") }
 
