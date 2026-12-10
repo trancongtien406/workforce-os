@@ -67,3 +67,85 @@ describe("watch settings (LaunchAgent)", () => {
     expect(readWatchSettings(home)).toEqual({ enabled: false, auto_answer: true, clip: "mau-mac-dinh.wav" });
   });
 });
+
+describe("app-run watch supervisor", () => {
+  const settings = (over: Record<string, unknown> = {}) => () => ({ enabled: true, auto_answer: true, clip: "mau-mac-dinh.wav", ...over }) as never;
+  async function harness(opts: { pids?: number[]; settings?: () => never; play?: boolean } = {}) {
+    const { createWatchSupervisor } = await import("./zalo-call-supervisor.ts");
+    const { EventEmitter } = await import("node:events");
+    const killed: Array<[number, string]> = [];
+    const started: string[][] = [];
+    const children: Array<InstanceType<typeof EventEmitter> & { pid: number; exitCode: number | null }> = [];
+    let clock = 1_000_000;
+    const pids = new Set(opts.pids ?? []);
+    const supervisor = createWatchSupervisor({
+      home: "/h", settings: opts.settings ?? settings(), now: () => clock, playJobRunning: () => Boolean(opts.play),
+      listWatchPids: async () => [...pids],
+      kill: (pid, signal) => { killed.push([pid, signal]); pids.delete(pid); },
+      alive: (pid) => pids.has(pid),
+      start: (args) => { started.push(args); const child = Object.assign(new EventEmitter(), { pid: 900 + children.length, exitCode: null as number | null }); children.push(child); pids.add(child.pid); return child as never; },
+    });
+    return { supervisor, killed, started, children, pids, advance: (ms: number) => { clock += ms; } };
+  }
+
+  it("starts exactly one watch job with the saved settings, and never a second", async () => {
+    const t = await harness();
+    await t.supervisor.tick(); await t.supervisor.tick(); await t.supervisor.tick();
+    expect(t.started).toEqual([["watch", "--clip", "mau-mac-dinh.wav", "--answer"]]);
+    expect(t.supervisor.info().job_pid).toBe(900);
+  });
+  it("stops stray watch jobs (an orphan, the retired LaunchAgent) and keeps only its own", async () => {
+    const t = await harness({ pids: [38661, 53906] });
+    await t.supervisor.tick();
+    expect(t.killed.map((k) => k[0]).sort()).toEqual([38661, 53906]);
+    await t.supervisor.tick();
+    expect(t.started.length).toBe(1);
+  });
+  it("restarts a dead job after a back-off", async () => {
+    const t = await harness();
+    await t.supervisor.tick();
+    t.pids.delete(900); t.children[0].exitCode = 1; t.children[0].emit("exit", 1, null);
+    await t.supervisor.tick();
+    expect(t.started.length).toBe(1); // still backing off
+    t.advance(6000);
+    await t.supervisor.tick();
+    expect(t.started.length).toBe(2);
+  });
+  it("stops the job when switched off and does not start while off", async () => {
+    let enabled = true;
+    const t = await harness({ settings: () => ({ enabled, auto_answer: true, clip: "mau-mac-dinh.wav" }) as never });
+    await t.supervisor.tick();
+    enabled = false;
+    await t.supervisor.tick();
+    expect(t.killed).toEqual([[900, "SIGTERM"]]);
+    await t.supervisor.tick();
+    expect(t.started.length).toBe(1);
+  });
+  it("restarts with the new arguments when auto-answer changes", async () => {
+    let answer = true;
+    const t = await harness({ settings: () => ({ enabled: true, auto_answer: answer, clip: "mau-mac-dinh.wav" }) as never });
+    await t.supervisor.tick();
+    answer = false;
+    await t.supervisor.tick();
+    expect(t.killed[0][0]).toBe(900);
+    t.children[0].emit("exit", null, "SIGTERM");
+    t.advance(6000);
+    await t.supervisor.tick();
+    expect(t.started[1]).toEqual(["watch", "--clip", "mau-mac-dinh.wav"]);
+  });
+  it("leaves a manual play job alone and waits", async () => {
+    const t = await harness({ play: true });
+    await t.supervisor.tick();
+    expect(t.started).toEqual([]); expect(t.killed).toEqual([]);
+  });
+  it("only counts watch jobs when listing processes", async () => {
+    const { parseClipJobs } = await import("./zalo-call.ts");
+    const ps = "  1 py /h/app/run.py play --clip a.wav\n  2 py /h/app/run.py watch --clip a.wav";
+    expect(parseClipJobs(ps, "/h", -1, ["watch"])).toEqual([2]);
+  });
+  it("does not start under tests or off macOS", async () => {
+    const { startZaloCallSupervisor } = await import("./zalo-call-supervisor.ts");
+    expect(startZaloCallSupervisor({ VITEST: "1" } as never, "darwin")).toBeNull();
+    expect(startZaloCallSupervisor({ ZALO_CALL_HOME: "/nope" } as never, "linux")).toBeNull();
+  });
+});

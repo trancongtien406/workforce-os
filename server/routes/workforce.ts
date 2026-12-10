@@ -31,6 +31,7 @@ import { bearerToken } from "../request-auth.ts";
 import { getDraft, listDrafts as listCommDrafts } from "../workforce/messaging/store.ts";
 import { dispatchDraft } from "../workforce/messaging/hub.ts";
 import { createZaloCallRoute, ZALO_CALL_PREFIX } from "./zalo-call.ts";
+import { startZaloCallSupervisor } from "./zalo-call-supervisor.ts";
 
 export const WORKFORCE_PREFIX = "/api/workforce";
 
@@ -254,7 +255,9 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
     return json(res, 200, Array.isArray(raw) ? answers : answers[0]);
   };
 
-  const zaloCall = createZaloCallRoute();
+  // The app itself runs the Zalo call watch job (so macOS permissions are the app's); no-op unless voice/zalo-call is installed on macOS.
+  const zaloSupervisor = startZaloCallSupervisor();
+  const zaloCall = createZaloCallRoute(undefined, () => zaloSupervisor);
   const routes: RouteHandler = async (route) => {
     if (route.path !== WORKFORCE_MCP_PATH && route.path !== WORKFORCE_PREFIX && !route.path.startsWith(`${WORKFORCE_PREFIX}/`)) return PASS;
     try {

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- Start at login: only opens the packaged app. The app itself then starts and supervises the Zalo call watch job, so macOS
+     permissions (Accessibility, audio capture) belong to the app. Nothing here runs the job. __APP__ and __DATA_DIR__ are filled in by install. -->
+<dict>
+  <key>Label</key><string>com.workforceos.open-app</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/open</string>
+    <string>-g</string>
+    <string>--env</string><string>OMB_DATA_DIR=__DATA_DIR__</string>
+    <string>-a</string><string>__APP__</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+</dict>
+</plist>

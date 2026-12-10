@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { logText, statusChips } from "./ZaloCallTestCard";
+import { ACCESSIBILITY_WHY, logText, permissionBanner, statusChips } from "./ZaloCallTestCard";
 
 describe("ZaloCallTestCard helpers", () => {
   it("shows the four statuses the test needs", () => {
@@ -13,5 +13,15 @@ describe("ZaloCallTestCard helpers", () => {
     expect(logText({ ts: "2026-12-10T22:47:25.678+07:00", stage: "play", event: "start", seconds: 11.51, device: "BlackHole 2ch", gone: null }))
       .toBe("22:47:25.678 play.start seconds=11.51 device=BlackHole 2ch");
     expect(logText({ raw: "x" })).toBe("x");
+  });
+  it("asks for Accessibility in Vietnamese, says what for, and never mentions a shell", () => {
+    expect(permissionBanner(null)).toBeNull();
+    expect(permissionBanner({ accessibility_trusted: null })).toBeNull();
+    const missing = permissionBanner({ accessibility_trusted: false });
+    expect(missing?.tone).toBe("missing");
+    expect(missing?.detail).toContain(ACCESSIBILITY_WHY);
+    expect(ACCESSIBILITY_WHY).toBe("để tự nhận cuộc gọi và bấm Nghe trên Zalo");
+    expect(JSON.stringify(missing)).not.toMatch(/bash|terminal/i);
+    expect(permissionBanner({ accessibility_trusted: true })?.tone).toBe("ok");
   });
 });

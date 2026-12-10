@@ -12,7 +12,7 @@ const BASE = "/api/workforce/zalo-call";
 type Job = { pid: number; kind: string; clip: string; since: string } | null;
 export type ZaloStatus = {
   macos?: string; home?: string; log_file?: string; blackhole?: { found: boolean; name?: string | null }; helpers?: Record<string, boolean>;
-  zalo_running?: boolean; accessibility_trusted?: boolean | null; call_state?: string | null; clips?: string[]; recordings?: string[]; job?: Job; watch?: { enabled: boolean; auto_answer: boolean; clip: string }; launch_agent?: boolean;
+  zalo_running?: boolean; accessibility_trusted?: boolean | null; call_state?: string | null; clips?: string[]; recordings?: string[]; job?: Job; watch?: { enabled: boolean; auto_answer: boolean; clip: string }; supervised?: boolean; supervisor?: { active: boolean; server_pid: number; job_pid: number | null; restarts: number; last_event: string } | null; legacy_launch_agent?: boolean;
 };
 type LogLine = { ts?: string; stage?: string; event?: string; raw?: string; [key: string]: unknown };
 
@@ -24,10 +24,20 @@ export function statusChips(status: ZaloStatus | null): Array<{ label: string; o
   const state = status.call_state ?? null;
   return [
     { label: "BlackHole 2ch", ok: status.blackhole?.found ?? false, detail: status.blackhole?.found ? "đã cài" : "chưa thấy — brew install blackhole-2ch" },
-    { label: "Trợ năng (Accessibility)", ok: status.accessibility_trusted ?? null, detail: status.accessibility_trusted ? "đã cấp" : "chưa cấp cho zalo-ax" },
+    { label: "Trợ năng (Accessibility)", ok: status.accessibility_trusted ?? null, detail: status.accessibility_trusted ? "đã cấp cho ứng dụng" : "chưa cấp — bấm “Cấp quyền” bên dưới" },
     { label: "Zalo", ok: status.zalo_running ?? false, detail: status.zalo_running ? "đang chạy" : "chưa mở" },
     { label: "Cuộc gọi", ok: state === null ? null : true, detail: state ? (CALL_STATE_VI[state] ?? state) : "không đọc được" },
   ];
+}
+
+/** The explanation shown while Accessibility is missing: what it is for, in Vietnamese; never mentions a shell. */
+export const ACCESSIBILITY_WHY = "để tự nhận cuộc gọi và bấm Nghe trên Zalo";
+
+/** The permission banner: null when nothing is missing (or the status is not known yet). */
+export function permissionBanner(status: ZaloStatus | null): { tone: "missing" | "ok"; title: string; detail: string } | null {
+  if (!status || status.accessibility_trusted === undefined || status.accessibility_trusted === null) return null;
+  if (status.accessibility_trusted) return { tone: "ok", title: "Đã cấp quyền Trợ năng", detail: `Ứng dụng có thể ${ACCESSIBILITY_WHY}.` };
+  return { tone: "missing", title: "Cần cấp quyền Trợ năng cho ứng dụng", detail: `Quyền này dùng ${ACCESSIBILITY_WHY}. Bấm “Cấp quyền”, macOS sẽ hiện hộp thoại hỏi rõ ràng; chọn Cho phép. Nếu không thấy hộp thoại, bấm “Mở Cài đặt” và bật OpenMausBot trong Trợ năng.` };
 }
 
 /** One log line as text: time, stage.event, then the fields. */
@@ -111,13 +121,26 @@ export function ZaloCallTestCard() {
   };
 
   const job = status?.job ?? null;
-  // With the LaunchAgent the switch is the saved setting (watch.json); otherwise whether a watch job runs.
-  const watching = status?.launch_agent ? status.watch?.enabled !== false : job?.kind === "watch";
-  const agent = Boolean(status?.launch_agent);
+  // The app supervises the watch job: the switch is the saved setting (watch.json); otherwise whether a watch job runs.
+  const agent = Boolean(status?.supervised);
+  const watching = agent ? status?.watch?.enabled !== false : job?.kind === "watch";
+  const banner = permissionBanner(status);
   return <div className="rounded-xl bg-card p-4" data-zalo-call-test>
     <div className="text-[15px] font-medium text-ink">Cuộc gọi Zalo (thử nghiệm)</div>
     <div className="mt-0.5 text-[13px] text-ink-secondary">Phát một đoạn ghi âm vào cuộc gọi Zalo qua BlackHole 2ch (chọn BlackHole 2ch làm micro trong Zalo) và ghi lại tiếng bên kia vào máy này. Chỉ thử với người quen, không gọi đi hàng loạt.</div>
     {error && <p role="alert" className="mt-2 text-[13px] text-danger">{error}</p>}
+
+    {banner && <div role={banner.tone === "missing" ? "alert" : "status"} data-permission-banner={banner.tone}
+      className={`mt-3 rounded-lg border px-3 py-2 text-[13px] ${banner.tone === "missing" ? "border-danger" : "border-hairline"}`}>
+      <div className={banner.tone === "missing" ? "font-medium text-danger" : "font-medium text-success"}>{banner.tone === "ok" ? "● " : ""}{banner.title}</div>
+      <div className="text-ink-secondary">{banner.detail}</div>
+      {banner.tone === "missing" && <div className="mt-2 flex flex-wrap gap-2">
+        <button type="button" className="rounded-lg bg-accent px-3 py-1.5 text-[13px] text-white disabled:opacity-50" disabled={busy} onClick={() => void act("Cấp quyền Trợ năng", "request-accessibility")}>Cấp quyền</button>
+        <button type="button" className={btn} disabled={busy} onClick={() => void act("Mở Cài đặt", "open-privacy", { pane: "accessibility" })}>Mở Cài đặt</button>
+      </div>}
+    </div>}
+    <div className="mt-2 text-[12px] text-ink-secondary" data-audio-note>Ghi tiếng bên kia: lần đầu có cuộc gọi macOS sẽ hỏi quyền “Ghi âm thanh hệ thống” cho ứng dụng; chọn Cho phép.
+      {" "}<button type="button" className="text-accent" onClick={() => void act("Mở Cài đặt", "open-privacy", { pane: "audio" })}>Mở Cài đặt</button></div>
 
     <div className="mt-3 grid grid-cols-2 gap-2">
       {statusChips(status).map((chip) => <div key={chip.label} className="rounded-lg border border-hairline px-3 py-2 text-[13px]" data-chip={chip.label}>
@@ -155,6 +178,7 @@ export function ZaloCallTestCard() {
       <Switch checked={watching} aria-label="Tự phát khi cuộc gọi kết nối" disabled={busy || (!watching && (!clip || Boolean(job)))}
         onClick={() => void (watching ? act("Tắt theo dõi", agent ? "watch-settings" : "stop", { enabled: false }) : act("Bật theo dõi", agent ? "watch-settings" : "watch", agent ? { enabled: true } : { clip, answer }))} />
     </div>
+    {agent && status?.supervisor?.job_pid && <div className="mt-2 text-[12px] text-ink-secondary" data-supervised>Theo dõi cuộc gọi đang chạy cùng ứng dụng (tiến trình {status.supervisor.job_pid}, tự chạy lại nếu bị tắt).</div>}
     {job && <div className="mt-2 text-[13px] text-ink-secondary">Đang chạy: {job.kind === "watch" ? "theo dõi cuộc gọi" : job.kind === "play" ? "phát + ghi âm" : job.kind} · {job.clip} · từ {job.since.slice(11, 19)}</div>}
     {note && <div className="mt-2 text-[13px] text-ink-secondary">{note}</div>}
 

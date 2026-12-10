@@ -213,6 +213,18 @@ def running_job(pid_file: Path) -> dict | None:
         return None
 
 
+async def stop_when_parent_exits(stop: asyncio.Event, log: Log) -> None:
+    """A watch job started by the app (ZALO_CALL_PARENT_PID set) ends with the app: when the parent is gone, stop."""
+    raw = os.environ.get("ZALO_CALL_PARENT_PID")
+    if not raw or not raw.isdigit():
+        return
+    parent = int(raw)
+    while os.getppid() == parent:
+        await asyncio.sleep(2)
+    log("watch", "parent_exited", parent=parent, note="the app that started this watch job has quit; stopping")
+    stop.set()
+
+
 async def clip_job(home: Path, log: Log, kind: str, clip: Path, answer: bool, tail: float) -> None:
     from zalo_call import clip as clipmod
     settings = config.load(home)
@@ -230,7 +242,11 @@ async def clip_job(home: Path, log: Log, kind: str, clip: Path, answer: bool, ta
         if kind == "play":
             await clipmod.play_and_record(home, clip, settings, log, record_tail_s=tail, stop=stop)
         elif kind == "watch":
-            await clipmod.watch_and_play(home, clip, settings, log, answer=answer, stop=stop)
+            guard = asyncio.create_task(stop_when_parent_exits(stop, log))
+            try:
+                await clipmod.watch_and_play(home, clip, settings, log, answer=answer, stop=stop)
+            finally:
+                guard.cancel()
         else:
             print(json.dumps(await clipmod.verify_blackhole(home, clip, settings, log), ensure_ascii=False))
     finally:

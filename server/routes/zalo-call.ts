@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSyn
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { RouteContext } from "./pass.ts";
+import type { WatchSupervisor } from "./zalo-call-supervisor.ts";
 
 export const ZALO_CALL_PREFIX = "/api/workforce/zalo-call";
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.wav$/;
@@ -51,10 +52,10 @@ export function jobArgs(kind: "play" | "watch" | "verify", clip: unknown, opts: 
 }
 
 /** PIDs of `run.py play|watch` processes under this home, other than `known`. */
-export function parseClipJobs(psOutput: string, home: string, known: number): number[] {
+export function parseClipJobs(psOutput: string, home: string, known: number, kinds: readonly string[] = ["play", "watch"]): number[] {
   const prefix = join(home, "app", "run.py");
   return psOutput.split("\n").map((line) => line.trim().match(/^(\d+)\s+(.*)$/)).filter((m): m is RegExpMatchArray => Boolean(m))
-    .filter((m) => m[2].includes(prefix) && /(^|[/ ])run\.py (play|watch)( |$)/.test(m[2]) && Number(m[1]) !== known).map((m) => Number(m[1]));
+    .filter((m) => m[2].includes(prefix) && new RegExp(`(^|[/ ])run\\.py (${kinds.join("|")})( |$)`).test(m[2]) && Number(m[1]) !== known).map((m) => Number(m[1]));
 }
 
 function otherClipJobs(known: number): Promise<number[]> {
@@ -70,8 +71,16 @@ export function readWatchSettings(home: string): WatchSettings {
     return { enabled: raw.enabled !== false, auto_answer: raw.auto_answer !== false, clip: typeof raw.clip === "string" && FILE_NAME.test(raw.clip) ? raw.clip : defaults.clip };
   } catch { return defaults; }
 }
-export const LAUNCH_AGENT_LABEL = "com.workforceos.zalo-call-watch";
-function launchAgentInstalled(): boolean { return existsSync(join(homedir(), "Library", "LaunchAgents", `${LAUNCH_AGENT_LABEL}.plist`)); }
+/** The retired bash LaunchAgent (the app supervises the watch job now); only reported so a leftover one is visible. */
+export const LEGACY_LAUNCH_AGENT_LABEL = "com.workforceos.zalo-call-watch";
+function legacyLaunchAgentInstalled(): boolean { return existsSync(join(homedir(), "Library", "LaunchAgents", `${LEGACY_LAUNCH_AGENT_LABEL}.plist`)); }
+
+/** System Settings panes the permission buttons may open (fixed list, never a caller-chosen URL). */
+export const PRIVACY_PANES: Record<string, string> = {
+  accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+  audio: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture",
+  microphone: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+};
 
 interface Job { pid: number; kind: string; clip: string; since: string }
 
@@ -83,7 +92,7 @@ export function readJob(home: string, alive: (pid: number) => boolean = isAlive)
 
 function isAlive(pid: number): boolean { try { process.kill(pid, 0); return true; } catch { return false; } }
 
-export function createZaloCallRoute(home: () => string = () => zaloCallHome()) {
+export function createZaloCallRoute(home: () => string = () => zaloCallHome(), supervisor: () => WatchSupervisor | null = () => null) {
   const py = () => join(home(), "venv", "bin", "python");
   const script = () => join(home(), "app", "run.py");
   const run = (args: string[], timeout: number) => new Promise<{ out: string; err: string; code: number | null }>((resolve) => {
@@ -101,7 +110,7 @@ export function createZaloCallRoute(home: () => string = () => zaloCallHome()) {
     if (sub === "status" && method === "GET") {
       const { out, err, code } = await run(["status"], 20_000);
       const status = lastJson(out);
-      return json(res, status ? 200 : 500, status ? { ...(status as object), job: readJob(h), watch: readWatchSettings(h), launch_agent: launchAgentInstalled() }
+      return json(res, status ? 200 : 500, status ? { ...(status as object), job: readJob(h), watch: readWatchSettings(h), supervised: Boolean(supervisor()), supervisor: supervisor()?.info() ?? null, legacy_launch_agent: legacyLaunchAgentInstalled() }
         : { error: "Không đọc được trạng thái.", code, stderr: err.slice(-500) });
     }
     if (sub === "log" && method === "GET") {
@@ -137,26 +146,44 @@ export function createZaloCallRoute(home: () => string = () => zaloCallHome()) {
       const { out, err, code } = await run(jobArgs("verify", input?.clip), 120_000);
       return json(res, code === 0 ? 200 : 500, code === 0 ? lastJson(out) : { error: "Kiểm tra BlackHole thất bại.", stderr: err.slice(-500) });
     }
+    if (sub === "request-accessibility" && method === "POST") {
+      // Runs from this server (the app's process tree), so macOS names the app in its own prompt and the answer covers the watch job.
+      const bin = join(h, "bin", "zalo-ax");
+      if (!existsSync(bin)) return json(res, 409, { error: "Chưa có zalo-ax." });
+      const out = await new Promise<string>((resolve) => execFile(bin, ["request-trust"], { timeout: 15_000 }, (_error, stdout) => resolve(String(stdout))));
+      const result = lastJson(out) as { trusted?: boolean; prompted?: boolean } | null;
+      return json(res, 200, { trusted: result?.trusted === true, prompted: result?.prompted === true });
+    }
+    if (sub === "open-privacy" && method === "POST") {
+      const input = await readBody(req);
+      const target = PRIVACY_PANES[String(input?.pane ?? "accessibility")];
+      if (!target) return json(res, 400, { error: "Không có mục cài đặt này." });
+      execFile("open", [target], () => undefined);
+      return json(res, 200, { opened: target });
+    }
     if (sub === "watch-settings" && method === "POST") {
-      // The in-app switches: the LaunchAgent supervisor re-reads <home>/watch.json every 2 s.
+      // The in-app switches: the supervisor in this server re-reads <home>/watch.json every 2 s (and is poked now).
       const input = await readBody(req);
       const next = { ...readWatchSettings(h) };
       if (typeof input?.enabled === "boolean") next.enabled = input.enabled;
       if (typeof input?.auto_answer === "boolean") next.auto_answer = input.auto_answer;
       if (typeof input?.clip === "string" && FILE_NAME.test(input.clip)) next.clip = input.clip;
       writeFileSync(join(h, "watch.json"), JSON.stringify(next, null, 1), { mode: 0o600 });
-      return json(res, 200, { watch: next, launch_agent: launchAgentInstalled() });
+      supervisor()?.poke();
+      return json(res, 200, { watch: next, supervised: Boolean(supervisor()) });
     }
-    if (sub === "watch" && method === "POST" && launchAgentInstalled()) {
+    if (sub === "watch" && method === "POST" && supervisor()) {
       const input = await readBody(req);
       const next = { ...readWatchSettings(h), enabled: true, ...(typeof input?.answer === "boolean" ? { auto_answer: input.answer } : {}) };
       writeFileSync(join(h, "watch.json"), JSON.stringify(next, null, 1), { mode: 0o600 });
-      return json(res, 200, { started: "watch", via: "launch-agent", watch: next });
+      supervisor()?.poke();
+      return json(res, 200, { started: "watch", via: "app-supervisor", watch: next });
     }
-    if (sub === "stop" && method === "POST" && launchAgentInstalled() && readJob(h)?.kind !== "play") {
+    if (sub === "stop" && method === "POST" && supervisor() && readJob(h)?.kind !== "play") {
       const next = { ...readWatchSettings(h), enabled: false };
       writeFileSync(join(h, "watch.json"), JSON.stringify(next, null, 1), { mode: 0o600 });
-      return json(res, 200, { stopped: true, via: "launch-agent", watch: next });
+      supervisor()?.poke();
+      return json(res, 200, { stopped: true, via: "app-supervisor", watch: next });
     }
     if ((sub === "play" || sub === "watch") && method === "POST") {
       const input = await readBody(req);

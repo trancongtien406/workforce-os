@@ -2,6 +2,7 @@
 // buttons. JSON lines on stdout (one per event), errors on stderr.
 //
 //   zalo-ax trusted                 is this process allowed to use Accessibility?
+//   zalo-ax request-trust           ask macOS to show its Accessibility prompt for the launching app (no-op when granted)
 //   zalo-ax dump [--depth 12]       the Zalo windows' element tree (for calibrating the labels below)
 //   zalo-ax state                   one classification: idle | incoming | in_call
 //   zalo-ax watch [--interval 0.5]  an event each time the state changes (incoming, in_call, ended, idle)
@@ -182,6 +183,14 @@ let command = argv.first ?? "state"
 func option(_ name: String, _ fallback: Double) -> Double { if let i = argv.firstIndex(of: name), i + 1 < argv.count { return Double(argv[i + 1]) ?? fallback }; return fallback }
 
 if command == "trusted" { emit("trusted", ["trusted": AXIsProcessTrusted()]); exit(0) }
+// Asks macOS to show its own Accessibility prompt for the app that launched this process (the in-app "Cấp quyền" button runs this
+// from the OpenMausBot process tree, so the prompt names OpenMausBot). Shows nothing when access is already granted.
+if command == "request-trust" {
+  let was = AXIsProcessTrusted()
+  let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+  let now = AXIsProcessTrustedWithOptions(options)
+  emit("request_trust", ["trusted": now, "was_trusted": was, "prompted": !was && !now]); exit(0)
+}
 if command == "apps" {
   for (app, bundle) in zaloApps() { emit("app", ["bundle": bundle, "pid": Int(app.processIdentifier), "name": app.localizedName ?? "", "path": app.executableURL?.path ?? ""]) }
   for w in windowServerList() { emit("window_server", w) }
