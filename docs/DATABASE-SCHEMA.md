@@ -23,3 +23,10 @@ last_uid)` is the IMAP watcher cursor.
 `comm_connections`, `comm_conversations` (unique per connection and external id), `comm_messages` (unique per
 conversation and fingerprint, which is the inbound dedup), `comm_drafts`, `comm_sends` (the rate-limit and duplicate
 ledger) and `comm_settings` (the messaging policy JSON per org). See MESSAGING-INTELLIGENCE.md.
+
+## Migration v4 (chat-first)
+`employee_bots (org_id, employee_id, bot_id, thread_id)` links each employee to its upstream bot and thread.
+
+## Migration v5 (agent tools)
+`employee_tool_tokens (org_id, employee_id, token_hash, server_name)`: the SHA-256 of each employee's MCP bearer token
+(the token itself lives only in upstream's stored MCP server entry for that bot) and the stored server's name.

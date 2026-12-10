@@ -3,7 +3,13 @@
 ## WorkforceOS 0.1.0 (unreleased) — branch `feat/workforceos-core`
 Based on OpenMausBot 0.1.200 (`3d05444ccdc2`).
 
+### Fixed
+- The secret scrubber no longer masks millisecond timestamps as card numbers (it corrupted stored evidence JSON).
+
 ### Added
+- Employee agents get WorkforceOS tools over upstream's per-bot MCP servers (agent-tools.ts); the chat-line -> task
+  heuristic is removed. New bot's "Nhân viên AI" section creates the linked employee. Chat approval answers use the
+  answering person's WorkforceOS role.
 - Organizations, users and roles, kill switch, hash-chained audit log.
 - AI employees from role templates (Trợ lý đa năng, Lễ tân, Kế toán, Bán hàng, Nhân viên trống) with an employee state machine.
 - Tasks: 15-state machine with guards, idempotency, dependencies, timeouts/SLA, crash recovery, optimistic concurrency.

@@ -13,16 +13,24 @@
 - **Department package install** works from a local bundle; marketplace, licensing and signing are Not Implemented.
 - **VBB import** is heuristic over prose (see VBB-IMPORT.md). Legal content is flagged, not verified.
 - **Generic tables** (departments, schedules, KPIs, …) exist in the schema without features on top.
-- **Chat-first, no dashboard** (ADR 0007). There is no WorkforceOS screen: no task list, no approvals queue, no member
-  or policy editor. Work and approvals live in each employee's chat; approvals also reach upstream's inbox because the
-  card is an ordinary question card. Role-template creation is `POST /api/workforce/employees`; upstream's New Bot UI
-  doesn't yet offer role templates, skills or permissions. Chat wording is Vietnamese only.
-- **Chat → task** turns every text line of 4+ characters that isn't a slash command into a task. It cannot tell
-  chit-chat from work, and upstream's agent still answers the line as it would for any bot. Whether the agent
-  itself calls WorkforceOS (to ask for approval, add evidence, finish a task) is not built: today a person or code
-  moves tasks through `/api/workforce`, and the chat shows the result.
-- **Approval cards** are decided as the organization's owner (the person at this computer), after upstream's own check
-  of who may answer cards in that thread. Per-person WorkforceOS roles are not applied to chat answers yet.
+- **Chat-first, no dashboard** (ADR 0007). There is no WorkforceOS screen and no separate task list: work and approvals
+  live in each employee's chat. Approval cards are ordinary question cards, which upstream's inbox lists as "needs
+  you" (person-inbox.ts); upstream has no task panel, so a cross-employee task list is skipped rather than added as a
+  new surface. Member and policy editing stay API-only. Chat and New bot wording is Vietnamese only.
+- **Agent tools** (agent-tools.ts): the employee's own agent decides what is work and calls WorkforceOS tools over a
+  stored URL MCP server owned by its bot. No text heuristic creates tasks. Limits:
+  - no real model turn has called them yet (no AI provider on this box); tests use upstream's MCP client over HTTP;
+  - `run_workflow` refuses with "Requires a computer session": no executor/computer is wired into the server host;
+  - a bot whose tool scope blocks MCP servers keeps that block (the server is only added to explicit server lists);
+  - a managed policy that refuses the server leaves the bot without tools (logged as `workforce.tools_refused_by_policy`);
+  - deleting the bot removes its server and token and sets the employee Offline; the employee record, tasks and audit
+    trail stay.
+- **New bot** sends role template, skills, allowed apps/domains/folders, autonomy and approval policy as
+  `body.workforce`; permission and policy changes always need approval whatever is chosen. The bot's soul is what the
+  person wrote in New bot; WorkforceOS instructions reach the agent through the MCP server's instructions.
+- **Approval cards** are decided as the person who answered (identity.ts: the person at this computer is the owner, a
+  session maps to its linked WorkforceOS user), after upstream's own check of who may answer cards in that thread. A
+  role below the approval's required role is refused (403).
 - **Chat bridge** is tested against upstream's real `Store` and via the real server and `/respond` route (screenshot),
   but no real model turn was run: this box has no AI provider connected.
 - **Recall** is keyword-based, not semantic.

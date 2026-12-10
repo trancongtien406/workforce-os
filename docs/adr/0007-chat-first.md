@@ -11,8 +11,11 @@ concept and logic, with each AI employee being a bot you chat with.
 ## Decision
 - An employee **is** an upstream bot. `ChatBridge.createEmployeeWithBot` creates the WorkforceOS employee and calls
   `Store.createBot` (name, title, description and a soul generated from the role). `employee_bots` links the two.
-- A chat line to the employee becomes a task through the Attention Engine (signal key = message id, so replays are
-  idempotent). Task events become lines in that thread: an activity chip when work is received or running, text when it
+- The employee's own agent decides what in the conversation is work (update 2026-12-10: the earlier "every 4+ char
+  line is a task" heuristic is removed). It records work with WorkforceOS tools (create/update task, request approval,
+  attach evidence, complete/fail, recall/store memory, run an approved workflow) served by a stored URL MCP server that
+  belongs to its bot, upstream's own mechanism for bot tools. The engines enforce permissions: own tasks only, no
+  self-approval, the approval role is set from the action, no tool widens scope. Task events become lines in that thread: an activity chip when work is received or running, text when it
   completes (with its evidence), fails, is escalated, blocked or cancelled.
 - An approval a task waits on becomes a **fixed-option question card** (Duyệt / Từ chối), the same card kind upstream
   uses for approvals and access requests. The answer arrives at upstream's existing `/respond` route, which calls
@@ -25,6 +28,6 @@ concept and logic, with each AI employee being a bot you chat with.
 ## Consequences
 - No overview of all tasks or approvals in one place. If that is wanted later it should extend upstream's inbox or
   task panels, not add a dashboard.
-- Employee creation from role templates is API-only until upstream's New Bot flow gets a role picker.
-- The employee's model-driven agent isn't wired to call WorkforceOS yet (see LIMITATIONS.md).
-- Answers to approval cards are decided as the organization owner.
+- Upstream's New bot dialog has a "Nhân viên AI" section (role template, skills, scope, autonomy, approvals); creating
+  the bot creates the linked employee.
+- Answers to approval cards are decided as the answering person with their WorkforceOS role.
