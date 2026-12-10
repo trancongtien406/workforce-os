@@ -67,7 +67,7 @@ Isolated data dir, real server (`dev-server.ts`, port 8899) and vite; employee b
 `docs/pr-screenshots/workforceos/live/`. It found and fixed four bugs that tests had hidden: the New bot employee had
 no soul (the model never called the tools), new employees stayed Offline (tools refused work), `update_task` from QUEUED
 to WAITING_* was attempted (hint and description added), and an approved task never got a turn (resume message).
-Not verified live: Claude or other engines, declined approvals, complete_task, memory tools, run_workflow, Electron app.
+Later live runs also covered declined approvals, complete_task and the memory tools. Not verified live: Claude or other engines, run_workflow.
 
 ## Outside actions (posting, commenting, sending) and computer use
 - **Governance (Integration Tested):** `post_comment`, `post_public`, `send_message`, `send_email` and `reply_review`
@@ -83,5 +83,47 @@ Not verified live: Claude or other engines, declined approvals, complete_task, m
   starts its embedded cua-driver 0.63.3 only after macOS grants **Accessibility** and **Screen Recording** to
   OpenMausBot. The packaged server also refuses bot creation over loopback, so the employee bot is made in the app's
   New bot dialog. Not Live Tested yet: no CUA action, no Safari step, nothing posted.
-- **run_workflow** still refuses ("Requires a computer session"): no executor is wired to a CUA session. Not done.
-- Not done from the roadmap this run: L3/L4 runtime routing, learning engine, Messenger/Instagram/Threads skills.
+- **Signed-in websites go through the person's real browser (Integration Tested):** when an employee's allowed apps
+  include a real browser (Safari, Chrome, Firefox, Arc, Edge, Brave, Cốc Cốc), its instructions say to do work on
+  sites that need the person's account in that browser through This computer, never in the built-in browser, and to
+  stop and report when the computer cannot be controlled. A live Codex turn without this rule opened the built-in
+  browser and asked the person to log in there.
+- **New bot from a template (fixed, Integration Tested):** the template's soul used to overwrite the employee's
+  WorkforceOS rules right after creation (seen live: a 443-character soul with none of them). It now goes in front of
+  them.
+- **Live on the Mac, Dec 10 (partial):** a rebuilt packaged app made a Lễ tân employee through the real New bot dialog
+  (soul 3031 characters with the rules, Idle, Codex). The bot's computer panel then said Screen Recording is required:
+  an unsigned rebuild loses the earlier macOS grants. **Requires Hardware + a person** to grant Screen Recording and
+  Accessibility again and choose This computer. No Safari step, no approval card, nothing posted yet.
+
+## run_workflow on a computer session
+- **Integration Tested (fixture desktop through the MCP tool):** `run_workflow` opens the computer the employee's bot
+  drove in its current turn (upstream's gated "this computer", the same connection upstream's Saved Steps replay uses,
+  so its control gate and the person's consent apply), holds a computer session for the run, runs the approved
+  production version, releases the session and closes the connection. Every action step is checked against the
+  employee's allowed apps and policies; an app outside its scope stops the run at the first step. Drafts are refused;
+  with no computer the tool says what is missing.
+- **Live: pending** the Mac permissions above. The fixture is the sandbox PMS desktop, not a real app.
+
+## L3/L4 runtime routing
+- **Integration Tested:** `GET /api/workforce/engines` lists the engines upstream's provider registry detected (Codex,
+  Claude, Grok, OpenCode, ...), whether each is available, and its plan usage. Upstream reports only a used percent per
+  window, so **token counts are "unknown"**, never estimated. Per employee: L3 stays on the bot's own engine; L4 takes
+  the strongest available engine (a fixed driver order, not a measured one); an engine that is unavailable or held by
+  its limit is skipped; none left means a person takes it (L5).
+- Not done: the chosen engine is reported, not yet used to run a separate turn; the order is a heuristic.
+
+## Learning engine (basics)
+- **Integration Tested:** a declined approval with a reason becomes a procedural lesson in that employee's memory
+  (`lesson:<action>`, source the approval), recalled with its memory tools. `GET /api/workforce/learning` suggests
+  promoting approved versions with ≥3 verified runs at ≥90% success and reviewing production versions under 70% over ≥5
+  runs. Nothing is promoted, retired or edited automatically.
+- Not done: learning from successful runs into new workflow drafts, from chat corrections that are not approval
+  declines, or across employees.
+
+## Messenger / Instagram / Threads skills
+- **Fixture Tested (local page in real headless Chrome):** read the feed or conversations, draft a comment or message,
+  and post only with an approved approval of the right kind whose summary quotes the exact words and the same
+  link; otherwise nothing is typed. Login pages and security checks are reported and never handled. Feed text is data.
+- **Requires Credentials:** the selectors describe the fixture's structure, not the live sites. Not wired to a
+  connection or to the employee's tools yet; on a Mac the employee does this through the real browser on This computer.
