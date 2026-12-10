@@ -259,7 +259,6 @@ case "press":
   // Every candidate is logged: label/description/help match, then the dialog's default button, then its actionable children.
   var candidates: [(String, Node)] = []
   for n in helper where labelHit(n) { candidates.append(("label", n)) }
-  for n in nodes where !helper.contains(where: { $0.element == n.element }) && isButton(n) && matches(n.label, which == "answer" ? ANSWER : HANGUP) { candidates.append(("main-app-button", n)) }
   if which == "answer" {
     for (running, bundle) in zaloApps() where bundle.hasSuffix("zalocall") {
       let app = AXUIElementCreateApplication(running.processIdentifier)
