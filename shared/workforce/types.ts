@@ -96,6 +96,8 @@ export interface TaskEventView {
 export interface TaskView {
   id: string;
   orgId: string;
+  /** Optimistic concurrency: bumps on every change. */
+  version: number;
   title: string;
   description: string;
   source: string;

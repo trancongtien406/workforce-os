@@ -27,7 +27,7 @@ export type CreateTaskInput = z.input<typeof createSchema>;
 type Row = Record<string, unknown>;
 function view(row: Row): TaskView {
   return {
-    id: String(row.id), orgId: String(row.org_id), title: String(row.title), description: String(row.description), source: String(row.source),
+    id: String(row.id), orgId: String(row.org_id), version: Number(row.version), title: String(row.title), description: String(row.description), source: String(row.source),
     priority: row.priority as TaskPriority, state: row.state as TaskState, employeeId: (row.employee_id as string | null) ?? null,
     parentId: (row.parent_id as string | null) ?? null, dependsOn: parse<string[]>(row.depends_on, []), deadlineAt: (row.deadline_at as number | null) ?? null,
     slaMs: (row.sla_ms as number | null) ?? null, level: (row.level as CognitiveLevel | null) ?? null, attempts: Number(row.attempts),
@@ -101,8 +101,13 @@ export function taskEvents(ctx: Ctx, orgId: string, id: string): TaskEventView[]
 }
 
 export function listTasks(ctx: Ctx, orgId: string, filter: { states?: TaskState[]; employeeId?: string; limit?: number } = {}): TaskView[] {
-  const rows = ctx.db.sql.prepare("SELECT * FROM tasks WHERE org_id = ? ORDER BY updated_at DESC LIMIT ?").all(orgId, Math.min(filter.limit ?? 200, 1000)) as Row[];
-  return rows.map(view).filter((task) => (!filter.states || filter.states.includes(task.state)) && (!filter.employeeId || task.employeeId === filter.employeeId));
+  // Filters run in SQL, before the limit, so a busy organization's older matching tasks are not cut off.
+  const where = ["org_id = ?"];
+  const args: Array<string | number> = [orgId];
+  if (filter.states) { where.push(`state IN (${filter.states.map(() => "?").join(",") || "NULL"})`); args.push(...filter.states); }
+  if (filter.employeeId) { where.push("employee_id = ?"); args.push(filter.employeeId); }
+  args.push(Math.min(filter.limit ?? 200, 1000));
+  return (ctx.db.sql.prepare(`SELECT * FROM tasks WHERE ${where.join(" AND ")} ORDER BY updated_at DESC LIMIT ?`).all(...args) as Row[]).map(view);
 }
 
 function openDependencies(ctx: Ctx, task: TaskView): number {
