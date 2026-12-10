@@ -373,3 +373,16 @@ The bash LaunchAgent is retired: macOS did not give a launchd-run job the app's 
 | Start at login: LaunchAgent `com.workforceos.open-app` only runs `open -g -a OpenMausBot.app` with the data dir; the app does the rest | Installed, takes effect at the next login (Not yet live tested) |
 | Answer press, ringing detection, clip playback on a real answered call | Not yet live tested, Requires a real call |
 | Restart caveat | Changing "tự bấm nghe" restarts the watch job (a few seconds); a call in progress at that moment would lose its recording |
+
+### Zalo call: first live Answer press pressed the wrong button (Dec 11, 00:31)
+
+| Item | Status |
+| --- | --- |
+| Ringing detected by audio and by AX (dialog "Cuộc gọi thoại đến", `AXDialog` in `com.vng.zalo.zalocall`), AX dump auto-saved | Live Tested |
+| Answer press by "first actionable child" | FAILED live: it pressed the unlabeled `AXButton`; the dialog closed 0.7 s later and the call never connected. Removed. |
+| The dialog's structure: Qt window (`ZCalleeWindow`), no labels, one unlabeled `AXButton` and two unlabeled `AXCheckBox` (value 1), three texts (caller, title, one empty) | Live Tested (dump). The dump had no frames, so which element is Answer is NOT known |
+| New selector (`zalo_call/answer.py`): a label that says answer wins; the `AXButton` is excluded; exactly one visible round unlabeled checkbox is pressed; anything else logs `answer_ambiguous` and presses nothing | Unit-tested on a sanitized fixture; Not yet live tested. It may still press the wrong checkbox if the one visible checkbox is not Answer |
+| One press per ring; a ring ends only after the dialog and the ringtone have been gone for 8 s; the clip plays only once the ZaloCall mic is open | Not yet live tested |
+| AX dump now includes every element's frame; `zalo-ax candidates` / `press-path` (presses only if role and frame still match) | Not yet live tested |
+
+Likely outcome of the next call: `answer_ambiguous` with the frames of all three elements in the log, and nothing pressed.
