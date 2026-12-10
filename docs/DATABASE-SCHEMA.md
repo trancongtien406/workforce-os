@@ -1,0 +1,16 @@
+# Database schema (`server/workforce/migrations.ts`, migration v1)
+
+SQLite via `node:sqlite`, one file per installation, `schema_migrations` tracks applied versions.
+
+**Typed tables**: `organizations` (kill_switch), `users` (role CHECK), `employees`, `tasks` (state, priority,
+dependencies, deadline, checkpoint, evidence, attempts, `version` for optimistic concurrency; partial unique index on
+`(org_id, idempotency_key)`), `task_events`, `memories`, `workflows`, `workflow_versions` (status CHECK
+draft/tested/approved/production/retired/rejected, digest), `workflow_executions` (unique `(org_id, run_key)`),
+`side_effects` (PK `(org_id, effect_key)`), `computer_sessions`, `permissions`, `policies`, `approvals`,
+`credential_refs`, `usage_metrics` (`tokens_known`), `audit_events` (`prev_hash`, `hash`), `awareness_seen`,
+`trace_spans`.
+
+**Generic tables** (`id, org_id, name, data JSON, created_at, updated_at`), reserved for areas not yet built out:
+departments, roles, skills, skill_versions, application_skills, knowledge, runtimes, providers, conversations,
+messages, call_sessions, automations, schedules, packages, package_versions, marketplace_listings, installations (used
+by package install), license_entitlements, evaluations, evaluation_results, kpis, computers.

@@ -1,3 +1,11 @@
+> **WorkforceOS fork.** This repository is WorkforceOS, a "Digital Employee Operating System" built on OpenMausBot
+> (Apache-2.0). It adds AI employees with role templates, a task and approval system, governance, deterministic
+> workflows and a Vietnamese management UI ("Nhân viên số"). Start with
+> [docs/PRODUCT-SPECIFICATION.md](docs/PRODUCT-SPECIFICATION.md), [docs/SYSTEM-ARCHITECTURE.md](docs/SYSTEM-ARCHITECTURE.md)
+> and the honest status in [docs/LIMITATIONS.md](docs/LIMITATIONS.md). Not affiliated with the OpenMausBot project.
+>
+> ![WorkforceOS task center](docs/pr-screenshots/workforceos/workforce-tasks.png)
+
 <div align="center">
 
 # OpenMausBot
