@@ -216,6 +216,11 @@ describe("employee soul: web work on the person's accounts", () => {
     expect(COMPUTER_RULE).toContain("không có app_name");
     expect(COMPUTER_RULE).toContain("bring_to_front cần pid");
     expect(COMPUTER_RULE).toContain("get_accessibility_tree đã bỏ");
+    // Context: the live Codex run filled 181k of 258k tokens with get_desktop_state results.
+    expect(COMPUTER_RULE).toContain("KHÔNG gọi get_desktop_state");
+    expect(COMPUTER_RULE).toContain("include_screenshot false");
+    expect(COMPUTER_RULE).toContain("since \"latest\"");
+    expect(employeeSoul({ name: "Lan", roleTitle: "Lễ tân", roleDescription: "", responsibilities: [], scope: { allowedApps: ["Safari"] } }).length).toBeLessThan(6000);
   });
 
   it("an existing employee's bot gets the current rules on attach, keeping what the person wrote before them", () => {

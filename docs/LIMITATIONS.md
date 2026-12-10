@@ -198,3 +198,16 @@ Now (Integration Tested):
 - **Limit.** This is guidance to the model, not enforcement. The cua-driver tools belong to upstream and aren't
   filtered. Typing into WebKit page fields in the background may not reach the page (cua-driver says the result is
   "unverifiable"), so the employee can still fall back to the foreground for a send box.
+
+## Context use of computer control — Live measured (Codex gpt-5.6-luna on the Mac, Dec 10)
+- **What was measured.** In the employee's Codex session (15:14–16:26) the context window is 258,400 tokens and each request
+  carried up to 181,125 input tokens (70%). There was no "context exceeded" error and no compaction. Tool results were the cause:
+  13 `get_desktop_state` calls returned ~2.1 million characters of text (the tree of every window on the Mac) plus 11
+  full-screen images. `get_window_state` was small when scoped (8 calls, ~27 thousand characters of text excluding images).
+- **So** it was a heavy context, close to slow and expensive, not a hard limit hit. A long turn can still stop for other reasons;
+  none showed in the thread or session log.
+- **Change.** `COMPUTER_RULE` (every employee's soul) now says: never `get_desktop_state`, one `list_windows`, then `get_window_state`
+  with a narrow `query`, `max_elements` ≤ 60, `include_screenshot:false`, `since:"latest"` re-reads, `page get_text` for article text,
+  short replies. Guidance only; upstream's tools and Codex's compaction setting are unchanged.
+- **Not done.** A fresh session per task is upstream's session handling; WorkforceOS does not change it.
+
