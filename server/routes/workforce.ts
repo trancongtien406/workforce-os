@@ -21,6 +21,8 @@ import type { RequestAuth } from "../request-auth.ts";
 import { PASS, type RouteContext, type RouteHandler } from "./pass.ts";
 import { CommsHost, handleComms, syncApprovalDrafts } from "./workforce-comms.ts";
 import { ChatBridge, type BridgeStore } from "../workforce/chat-bridge.ts";
+import { chooseEngine, engineViews, type DetectedEngine } from "../workforce/engines.ts";
+import type { EngineLimit } from "../../shared/limit-reset.ts";
 import { answerMcp, employeeForToken, WORKFORCE_MCP_PATH, type ComputerLease, type McpServerHost, type ToolDeps } from "../workforce/agent-tools.ts";
 import { checkEmployeeInput } from "../workforce/employees.ts";
 import { bearerToken } from "../request-auth.ts";
@@ -39,6 +41,8 @@ export interface WorkforceRouteDeps {
   resume?: (botId: string, threadId: string, text: string, auth: RequestAuth) => void;
   /** Opens the computer an employee's bot may drive now (upstream's gated "this computer"), for run_workflow; null when none is. */
   computer?: (botId: string, threadId: string) => Promise<ComputerLease | null>;
+  /** The AI engines upstream detected (provider registry) and its plan-usage limits, for L3/L4 routing (engines.ts). */
+  engines?: () => { engines: DetectedEngine[]; limits: EngineLimit[] };
 }
 
 export interface WorkforceHost { routes: RouteHandler; resolveCard(threadId: string, requestId: string, behavior: string, message: unknown, auth?: RequestAuth): { status: number; body: unknown } | null;
@@ -107,6 +111,19 @@ export function createWorkforceRoutes(deps: WorkforceRouteDeps): WorkforceHost {
       expireApprovals(c, orgId);
       sweepTimeouts(c, orgId);
       return json(res, 200, { org: getOrganization(c, orgId), employees: listEmployees(c, orgId), tasks: listTasks(c, orgId, { limit: 200 }), approvals: listApprovals(c, orgId, "pending"), metrics: computeMetrics(c, orgId) });
+    }
+    if (head === "engines" && !id && method === "GET") {
+      // L3/L4 routing: every detected engine with its usage (tokens "unknown" unless reported), and per employee the
+      // engine each LLM level would take now.
+      const read = deps.engines?.() ?? { engines: [], limits: [] };
+      const views = engineViews(read.engines, read.limits);
+      const routing = listEmployees(c, orgId).map((employee) => {
+        const link = bridge?.linkFor(employee.id);
+        const own = link ? deps.store?.bot(link.botId)?.modelSelection : undefined;
+        const mine = own?.instanceId && own.model ? { instanceId: own.instanceId, model: own.model } : undefined;
+        return { employeeId: employee.id, L3: chooseEngine("L3", views, mine), L4: chooseEngine("L4", views, mine) };
+      });
+      return json(res, 200, { engines: views, routing });
     }
     if (head === "employees") {
       if (!id && method === "GET") return json(res, 200, { employees: listEmployees(c, orgId) });

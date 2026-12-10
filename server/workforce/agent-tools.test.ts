@@ -304,4 +304,13 @@ describe("WorkforceOS tools for the employee's agent", () => {
     await other.client.close();
     fixtureComputer = null;
   });
+
+  it("GET /api/workforce/engines lists detected engines and per-employee L3/L4 routing (none detected here: a person takes it)", async () => {
+    await hire("Eng");
+    const body = await (await fetch(`${base}/api/workforce/engines`)).json() as { engines: unknown[]; routing: Array<{ L3: { instanceId: string | null; reason: string } }> };
+    expect(body.engines).toEqual([]);
+    expect(body.routing.length).toBeGreaterThan(0);
+    expect(body.routing[0]!.L3).toMatchObject({ instanceId: null });
+    expect(body.routing[0]!.L3.reason).toContain("L5");
+  });
 });
