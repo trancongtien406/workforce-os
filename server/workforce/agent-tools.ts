@@ -19,6 +19,7 @@ import { WorkforceError, type Actor, type Ctx } from "./core.ts";
 import { getEmployee } from "./employees.ts";
 import { evaluate } from "./governance.ts";
 import { MEMORY_KINDS, recall, remember, type MemoryKind } from "./memory.ts";
+import { checkpointOf, writeCheckpoint } from "./owner-memory.ts";
 import { addEvidence, createTask, getTask, listTasks, transitionTask, type Evidence } from "./tasks.ts";
 import type { ComputerCaller } from "../saved-steps/resolve.ts";
 import { ComputerSessionManager } from "./sessions.ts";
@@ -123,7 +124,7 @@ const recordedExternal = (task: { evidence: unknown[] }): Array<{ approvalId: st
 
 const schemas = {
   create_task: z.object({ title: z.string().trim().min(1).max(300), description: z.string().max(12_000).optional(), priority: z.enum(["low", "normal", "high", "urgent"]).optional(), requestKey: z.string().min(1).max(200).optional() }).strict(),
-  update_task: z.object({ taskId: z.string().min(1), state: z.enum(AGENT_STATES), reason: z.string().max(1000).default("") }).strict(),
+  update_task: z.object({ taskId: z.string().min(1), state: z.enum(AGENT_STATES), reason: z.string().max(1000).default(""), next: z.string().max(500).optional(), decisions: z.string().max(500).optional() }).strict(),
   request_approval: z.object({ taskId: z.string().min(1), action: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/), summary: z.string().trim().min(1).max(1000) }).strict(),
   attach_evidence: z.object({ taskId: z.string().min(1), kind: z.enum(EVIDENCE_KINDS), summary: z.string().trim().min(1).max(2000), data: z.unknown().optional() }).strict(),
   complete_task: z.object({ taskId: z.string().min(1), summary: z.string().trim().min(1).max(2000), evidence: z.array(z.object({ kind: z.enum(EVIDENCE_KINDS), summary: z.string().trim().min(1).max(2000), data: z.unknown().optional() }).strict()).max(20).default([]) }).strict(),
@@ -139,7 +140,7 @@ export type WorkforceToolName = keyof typeof schemas;
 
 const DESCRIPTIONS: Record<WorkforceToolName, string> = {
   create_task: "Record a piece of work you were asked to do in this conversation as a tracked task assigned to you. Use it when the message is a real request, not small talk. Returns the task id.",
-  update_task: "Move one of your tasks to a working state (QUEUED, PLANNING, RUNNING, WAITING_INPUT, WAITING_EXTERNAL, PAUSED, BLOCKED) with a short reason. A new task is QUEUED: move it to PLANNING or RUNNING before waiting states. Do not use this to wait for an approval; request_approval moves the task to WAITING_APPROVAL itself.",
+  update_task: "Move one of your tasks to a working state (QUEUED, PLANNING, RUNNING, WAITING_INPUT, WAITING_EXTERNAL, PAUSED, BLOCKED) with a short reason. A new task is QUEUED: move it to PLANNING or RUNNING before waiting states. Do not use this to wait for an approval; request_approval moves the task to WAITING_APPROVAL itself. Give `next` (the next concrete step) and `decisions` (what was decided) so the task's checkpoint survives a fresh session.",
   request_approval: "Ask a person to approve a sensitive action on one of your tasks (payment, refund, contract_sign, data_delete, ...). The task waits; the chat shows Duyệt / Từ chối. You cannot approve it yourself. Exception: if the owner turned on auto mode for this kind of outside action, the answer comes back at once with status approved (decidedBy policy:auto): then do it now with the exact quoted text.",
   attach_evidence: "Attach evidence (what you observed or produced) to one of your tasks.",
   complete_task: "Finish one of your tasks. Requires evidence (attached before or passed here); a claim without evidence is refused.",
@@ -147,7 +148,7 @@ const DESCRIPTIONS: Record<WorkforceToolName, string> = {
   check_approval: "Check whether an approval you asked for on your task is approved. Call it right before an approved outside action (posting, commenting, sending); act only when status is approved, with the exact text in approvedSummary.",
   record_external_action: "After you did an approved outside action (post_comment, post_public, send_message, send_email, reply_review), record it: the approval id, the exact text you sent (must be the approved text) and where (author + link). Refused without an approved approval of this task.",
   recall_memory: "Search what you, your department and the organization remember.",
-  store_memory: "Remember something in your own memory (not the organization's).",
+  store_memory: "Remember something in your own memory (not the organization's). What the owner tells you about themselves, their business, product, rules or preferences: kind semantic (facts) or procedural (rules), key \"owner:<short topic>\"; to correct it, store again under the same key (the old version stays as history). Never store passwords, OTPs, card numbers or tokens.",
   run_workflow: "Run a workflow that people approved for production, for one of your tasks. Draft or tested versions are refused.",
   list_my_tasks: "List your open tasks.",
 };
@@ -200,7 +201,10 @@ export async function callWorkforceTool(ctx: Ctx, orgId: string, employeeId: str
     }
     case "update_task": {
       mine(input.taskId);
-      return { task: brief(toward(String(input.taskId), input.state as TaskState, String(input.reason ?? ""))) };
+      const moved = toward(String(input.taskId), input.state as TaskState, String(input.reason ?? ""));
+      // The task's checkpoint (owner-memory.ts) keeps goal, progress, approved texts and the next step past a fresh session.
+      const checkpoint = writeCheckpoint(ctx, orgId, moved, { ...(input.next ? { next: String(input.next) } : {}), ...(input.decisions ? { decisions: String(input.decisions) } : {}) });
+      return { task: brief(moved), checkpoint };
     }
     case "request_approval": {
       const task = mine(input.taskId);
@@ -256,7 +260,7 @@ export async function callWorkforceTool(ctx: Ctx, orgId: string, employeeId: str
       return { memories: found.map(({ memory, score }) => ({ kind: memory.kind, scope: memory.scope, key: memory.key, content: memory.content, confidence: memory.confidence, score: Number(score.toFixed(3)) })) };
     }
     case "store_memory": {
-      const memory = remember(ctx, orgId, me, { kind: input.kind as MemoryKind, scope: "employee", ownerId: employee.id, key: String(input.key), content: String(input.content), source: "chat" });
+      const memory = remember(ctx, orgId, me, { kind: input.kind as MemoryKind, scope: "employee", ownerId: employee.id, key: String(input.key), content: String(input.content), source: `chat@${new Date(ctx.clock.now()).toISOString()}` });
       return { memoryId: memory.id, version: memory.version };
     }
     case "run_workflow": {
@@ -305,7 +309,7 @@ export async function callWorkforceTool(ctx: Ctx, orgId: string, employeeId: str
       return { task: brief(recorded) };
     }
     case "list_my_tasks": {
-      return { tasks: listTasks(ctx, orgId, { employeeId: employee.id, limit: 50 }).filter((task) => !["COMPLETED", "FAILED", "CANCELLED"].includes(task.state)).map(brief), workflows: listWorkflows(ctx, orgId).filter((wf) => wf.productionVersion !== null && (!wf.ownerEmployeeId || wf.ownerEmployeeId === employee.id)).map((wf) => ({ id: wf.id, name: wf.name, intent: wf.intent })) };
+      return { tasks: listTasks(ctx, orgId, { employeeId: employee.id, limit: 50 }).filter((task) => !["COMPLETED", "FAILED", "CANCELLED"].includes(task.state)).map((task) => ({ ...brief(task), checkpoint: checkpointOf(ctx, orgId, employee.id, task.id) })), workflows: listWorkflows(ctx, orgId).filter((wf) => wf.productionVersion !== null && (!wf.ownerEmployeeId || wf.ownerEmployeeId === employee.id)).map((wf) => ({ id: wf.id, name: wf.name, intent: wf.intent })) };
     }
   }
 }

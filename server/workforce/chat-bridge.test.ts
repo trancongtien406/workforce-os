@@ -257,3 +257,43 @@ describe("employee soul: web work on the person's accounts", () => {
   });
 });
 
+
+describe("durable owner memory in the chat", () => {
+  it("captures the owner's facts from the thread, and under context pressure checkpoints, pins them in the soul and starts fresh", () => {
+    const { store, bridge, employee, link, lines, work, stop } = setup();
+    store.appendMessage(link.threadId, { role: "user", kind: "text", text: "Trang Lễ Tân AI là sản phẩm của mình, giá 299k một tháng. Luôn xưng em với khách." } as never);
+    store.appendMessage(link.threadId, { role: "user", kind: "text", text: "[WorkforceOS] Người quản lý đã DUYỆT bình luận cho việc x.", automated: true } as never);
+    const task = work("Giới thiệu trang Lễ Tân AI");
+    // No reading from the engine: never judged.
+    expect(bridge.checkPressure(link.botId, link.threadId)).toEqual({ ratio: null, fresh: false });
+    const usage = { input: 1, output: 1, cachedInput: 0, costUsd: null, turns: 1, lastTurn: { input: 1, output: 1, costUsd: null } };
+    store.patchTask(link.botId, link.threadId, { usage: { ...usage, context: { tokens: 100_000, window: 258_400 } } } as never);
+    expect(bridge.checkPressure(link.botId, link.threadId).fresh).toBe(false);
+    store.patchTask(link.botId, link.threadId, { usage: { ...usage, context: { tokens: 170_000, window: 258_400 } } } as never); // the change event runs the check
+    const soul = store.bot(link.botId)!.soul!;
+    expect(soul).toContain("Điều em biết chắc về chủ");
+    expect(soul).toContain("• Luôn xưng em với khách.");
+    expect(soul).toContain("• Trang Lễ Tân AI là sản phẩm của mình, giá 299k một tháng.");
+    expect(soul).not.toContain("DUYỆT");
+    expect(soul).toContain(`Việc "Giới thiệu trang Lễ Tân AI" (${task.id})`);
+    expect(soul).toContain(employeeSoul(employee));
+    expect(lines().some((line) => line.kind === "compaction" && line.compaction?.fresh === true)).toBe(true);
+    expect(store.taskByThread(link.botId, link.threadId)!.rewound).toBe(true);
+    stop();
+  });
+});
+
+describe("owner memory backfill", () => {
+  it("mines what the owner said before, once, when the employee's bot is attached again at start", () => {
+    const { store, employee, link, stop, ctx, org } = setup();
+    stop(); // as if the app ran an older version: nothing listening
+    store.appendMessage(link.threadId, { role: "user", kind: "text", text: "Fanpage Lễ Tân AI của mình chuyên lễ tân ảo cho khách sạn nhỏ." } as never);
+    const again = new ChatBridge(ctx, org, store);
+    const off = again.attach();
+    again.attachBot(employee);
+    again.attachBot(employee);
+    const soul = store.bot(link.botId)!.soul!;
+    expect(soul.match(/• Fanpage Lễ Tân AI/g)).toHaveLength(1);
+    off();
+  });
+});
