@@ -141,10 +141,11 @@ class TapRecorder:
         return result
 
 
-async def play_to_blackhole(pcm: bytes, settings, log) -> float:
-    """Plays the clip into BlackHole 2ch in 20 ms writes; returns the seconds played."""
+async def play_to_blackhole(pcm: bytes, settings, log, warm=None) -> float:
+    """Plays the clip into BlackHole 2ch in 20 ms writes; returns the seconds played. `warm` is an output stream opened while the
+    phone was ringing (opening it took 2.8 s on Dec 11 10:16), so playback starts at once."""
     from zalo_call.audio import BlackHoleOutput, rms_dbfs
-    out = await asyncio.to_thread(BlackHoleOutput, settings.output_device, log)
+    out = warm if warm is not None else await asyncio.to_thread(BlackHoleOutput, settings.output_device, log)
     started = time.perf_counter()
     log("play", "start", seconds=round(len(pcm) / (RATE * 2), 2), rms_dbfs=rms_dbfs(pcm), device=out.name)
     try:
@@ -160,15 +161,18 @@ async def play_to_blackhole(pcm: bytes, settings, log) -> float:
 
 
 async def play_and_record(home: Path, clip: Path, settings, log, *, record_tail_s: float = 20.0, stop: asyncio.Event | None = None,
-                          label: str = "cuoc-goi") -> dict:
+                          label: str = "cuoc-goi", warm=None, recorder: "TapRecorder | None" = None, on_play_start=None) -> dict:
     """The "Phát vào cuộc gọi" button: record the other side and play the clip; keep recording record_tail_s after it."""
     pcm = read_pcm(clip)
     log("play", "request", clip=str(clip), clip_s=round(len(pcm) / (RATE * 2), 2), record_tail_s=record_tail_s)
-    recorder = TapRecorder(home, log, label)
-    await recorder.start(wait_s=max(5.0, len(pcm) / (RATE * 2) + min(record_tail_s, 60.0)))  # Zalo opens audio only in a call
+    if recorder is None:
+        recorder = TapRecorder(home, log, label)
+        await recorder.start(wait_s=max(5.0, len(pcm) / (RATE * 2) + min(record_tail_s, 60.0)))  # Zalo opens audio only in a call
+    if on_play_start is not None:
+        on_play_start()
     stop = stop or asyncio.Event()
     try:
-        await play_to_blackhole(pcm, settings, log)
+        await play_to_blackhole(pcm, settings, log, warm=warm)
         try:
             await asyncio.wait_for(stop.wait(), record_tail_s)
         except asyncio.TimeoutError:
@@ -208,6 +212,23 @@ async def audio_state(home: Path) -> dict | None:
             return {"zalo_processes": procs, "zalo_audio_active": any(p.get("output_running") or p.get("input_running") for p in procs), "audio_call": classify_audio(procs),
                     "blackhole_in_use": any("blackhole 2ch" in str(d.get("name", "")).lower() and d.get("running_somewhere") for d in devices)}
     return None
+
+
+def helper_mic_open(state: dict | None) -> bool:
+    """The ZaloCall helper has its microphone open: the call is answered (connected needs output too, the mic alone is enough to start the clip)."""
+    return any("zalocall" in str(p.get("bundle", "")).lower() and p.get("input_running") for p in (state or {}).get("zalo_processes") or [])
+
+
+def latency_fields(times: dict, now: float | None = None) -> dict:
+    """Seconds between the stages of one answered call: ring_to_click, click_to_mic, mic_to_play, ring_to_play (None when a stage is missing)."""
+    def gap(a: str, b: str):
+        return round(times[b] - times[a], 2) if a in times and b in times else None
+    return {"ring_to_click_s": gap("ring", "click"), "click_to_mic_s": gap("click", "mic"), "mic_to_play_s": gap("mic", "play"), "ring_to_play_s": gap("ring", "play")}
+
+
+FAST_POLL_S = 0.2     # audio-state polling while a ring is being answered
+FAST_WINDOW_S = 25.0  # ... for this long after the ring started
+WARM_IDLE_S = 45.0    # a warm BlackHole stream nobody used is closed after this
 
 
 RING_QUIET_S = 8.0      # a ring episode ends only after this long without the dialog or the ringtone
@@ -280,10 +301,11 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
             if frame:
                 args += ["--frame", ",".join(str(round(frame[k], 1)) for k in "xywh")]
             ring["pressed_at"] = time.monotonic()   # one press per ring, whatever the result
-            out, code = await zalo_ax(*args)   # AXPress, then at most ONE real click if the dialog is still there after ~1.5 s
+            out, code = await zalo_ax(*args)   # ONE real click at the fresh centre (AXPress is ignored by these Qt buttons)
+            stage("click")
             effect = press_events(out)
             if effect["click_fallback"] is not None:
-                log("ax", "answer_click_fallback", **effect["click_fallback"], press_ok=effect["press_ok"], note="AXPress did not change the dialog; one CGEvent click at the element's centre")
+                log("ax", "answer_click_fallback", **effect["click_fallback"], note="one CGEvent click at the element's centre, posted right away")
             log("ax", "answer_pressed", path=path, role=element["role"], frame=frame, reason=verdict["reason"], result=out.strip()[:300], returncode=code, dialog_changed=effect["dialog_changed"],
                 note="then waiting for the call to connect (ZaloCall mic open) before playing the clip")
             asyncio.create_task(check_outcome())
@@ -302,7 +324,10 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
             ring["last_seen"] = time.monotonic()
             if not ring["logged"]:
                 ring["logged"] = True
+                stage("ring"); ring["fast_until"] = time.monotonic() + FAST_WINDOW_S
                 log("watch", "ringing", source=ring.get("source"), auto_answer=answer)
+                if answer:
+                    asyncio.create_task(warm_up())   # in the background: must not delay the answer click
             if ring["pressed_at"] is not None:
                 return   # one press per ring; wait for the connected state
             if not answer:
@@ -318,8 +343,11 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
                 log("watch", "in_call_waiting_for_mic", reason="the clip plays only once the ZaloCall mic is open (audio fallback decides)")
                 return
             call_stop = asyncio.Event()
-            await asyncio.sleep(0.8)  # let Zalo open the audio path
-            running = asyncio.create_task(play_and_record(home, clip, settings, log, record_tail_s=3600, stop=call_stop))
+            stage("mic")
+            warm, recorder = ring["warm"], ring["recorder"]
+            ring["warm"], ring["recorder"] = None, None
+            running = asyncio.create_task(play_and_record(home, clip, settings, log, record_tail_s=3600, stop=call_stop, warm=warm, recorder=recorder,
+                                                          on_play_start=lambda: (stage("play"), report_latency())))
         elif state in ("ended", "none") and call_stop is not None and not call_stop.is_set():
             if audio_call["on"]:
                 log("watch", "ended_ignored", state=state, reason="audio fallback still sees the Zalo call audio"); return
@@ -327,11 +355,47 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
 
     audio_call = {"on": False}
     ring: dict = {"source": "ax", "logged": False, "skipped": False, "pressed_at": None, "attempts": 0, "last_attempt": 0.0, "last_seen": 0.0,
-                  "noted": {}, "lock": asyncio.Lock()}
+                  "noted": {}, "lock": asyncio.Lock(), "t": {}, "warm": None, "recorder": None, "fast_until": 0.0, "latency_logged": False}
+
+    def stage(name: str) -> None:
+        ring["t"].setdefault(name, time.monotonic())
+
+    def report_latency() -> None:
+        if ring["latency_logged"] or "play" not in ring["t"]:
+            return
+        ring["latency_logged"] = True
+        log("watch", "latency", **latency_fields(ring["t"]))
+
+    async def warm_up() -> None:
+        """Open the BlackHole output and start the record tap while the phone rings, so the clip can start the moment the mic opens."""
+        if ring["warm"] is None:
+            try:
+                from zalo_call.audio import BlackHoleOutput
+                ring["warm"] = await asyncio.to_thread(BlackHoleOutput, settings.output_device, log)
+                log("blackhole", "warm", note="opened while ringing")
+            except Exception as error:  # noqa: BLE001 - playback falls back to opening it later
+                log("blackhole", "warm_failed", error=str(error)[:200])
+        if ring["recorder"] is None:
+            try:
+                recorder = TapRecorder(home, log, "cuoc-goi")
+                await recorder.start(wait_s=FAST_WINDOW_S + 20)
+                ring["recorder"] = recorder
+            except Exception as error:  # noqa: BLE001
+                log("record", "warm_failed", error=str(error)[:200])
+
+    async def drop_warm(reason: str) -> None:
+        warm, recorder = ring["warm"], ring["recorder"]
+        ring["warm"], ring["recorder"] = None, None
+        if warm is not None:
+            await asyncio.to_thread(warm.close); log("blackhole", "warm_closed", reason=reason)
+        if recorder is not None:
+            await recorder.stop()
 
     def ring_over() -> None:
         log("watch", "ring_over", pressed=ring["pressed_at"] is not None, attempts=ring["attempts"])
-        ring.update({"logged": False, "skipped": False, "pressed_at": None, "attempts": 0, "last_attempt": 0.0, "last_seen": 0.0, "noted": {}})
+        ring.update({"logged": False, "skipped": False, "pressed_at": None, "attempts": 0, "last_attempt": 0.0, "last_seen": 0.0, "noted": {}, "t": {}, "fast_until": 0.0, "latency_logged": False})
+        if running is None or running.done():
+            asyncio.get_event_loop().create_task(drop_warm("the ring ended without a call"))
 
     async def watch_audio() -> None:
         """Audio fallback: the call helper (com.vng.zalo.zalocall) playing or recording audio means a call is connected,
@@ -340,6 +404,10 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
         while True:
             state = await audio_state(home)
             kind = (state or {}).get("audio_call", "idle")
+            # After the click, the mic opening alone means the call was answered: start the clip without waiting for Zalo to play audio too.
+            fast = ring["pressed_at"] is not None and helper_mic_open(state)
+            if fast and kind != "connected":
+                kind = "connected"
             active = kind == "connected"
             hits = hits + 1 if active else 0
             if kind == "ringing":
@@ -349,15 +417,15 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
                 await on_state("ringing")
             elif ring["logged"] and not audio_call["on"] and kind != "connected" and time.monotonic() - ring["last_seen"] > RING_QUIET_S:
                 ring_over()   # a ring ends only after the dialog and the ringtone have both been gone for a while
-            if hits >= 2 and not audio_call["on"]:
+            if (hits >= 2 or fast) and not audio_call["on"]:
                 audio_call["on"] = True
                 log("audio", "call_active", source="zalo-tap --audio-state", zalo_processes=state.get("zalo_processes"), blackhole_in_use=state.get("blackhole_in_use"))
                 await on_state("in_call")
-            elif not active and audio_call["on"]:
+            elif not active and audio_call["on"] and not helper_mic_open(state):
                 audio_call["on"] = False
                 log("audio", "call_inactive", source="zalo-tap --audio-state")
                 await on_state("ended")
-            await asyncio.sleep(1.0)
+            await asyncio.sleep(FAST_POLL_S if time.monotonic() < ring["fast_until"] else 1.0)
 
     async def read_ax() -> None:
         nonlocal ax

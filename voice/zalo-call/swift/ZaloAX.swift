@@ -292,17 +292,19 @@ case "press-path":
       emit("press", ["ok": false, "reason": "frame changed", "expected": spec, "found": frameOf(target) ?? [:]]); exit(5)
     }
   }
-  let result = AXUIElementPerformAction(target, kAXPressAction as CFString)
-  emit("press", ["button": "answer", "kind": "path", "path": argv[1], "role": role, "ok": result == .success, "ax_error": Int(result.rawValue)])
-  if result != .success { exit(4) }
+  // Speed (Dec 11): AXPress on the Qt call buttons is ignored by Zalo (live, 09:45 and 10:16), and waiting to find that out cost
+  // about 4 s. So the click is the answer action and happens at once; AXPress is only tried when the click is refused.
+  if CommandLine.arguments.contains("--with-axpress") {
+    let result = AXUIElementPerformAction(target, kAXPressAction as CFString)
+    emit("press", ["button": "answer", "kind": "path", "path": argv[1], "role": role, "ok": result == .success, "ax_error": Int(result.rawValue)])
+  } else {
+    emit("press", ["button": "answer", "kind": "path", "path": argv[1], "role": role, "ok": true, "method": "click", "axpress": "skipped (ignored by Zalo's Qt buttons)"])
+  }
   /** Is the same element (role, non-empty frame) still there? */
   func stillThere() -> Bool {
     guard let now = resolve(), (attr(now.element, kAXRoleAttribute) as? String) == role, let f = frameOf(now.element), f["w"]! > 0, f["h"]! > 0 else { return false }
     return true
   }
-  var gone = false
-  for _ in 0..<6 { usleep(250_000); if !stillThere() { gone = true; break } }   // about 1.5 s
-  if gone { emit("answer_press_effect", ["dialog_changed": true, "click_needed": false]); exit(0) }
   if CommandLine.arguments.contains("--no-click") { emit("answer_click_fallback", ["clicked": false, "reason": "--no-click"]); exit(6) }
   guard let fresh = resolve(), let box = frameOf(fresh.element), let win = frameOf(fresh.window) else { emit("answer_click_fallback", ["clicked": false, "reason": "element vanished before the click"]); exit(0) }
   let point = CGPoint(x: box["x"]! + box["w"]! / 2, y: box["y"]! + box["h"]! / 2)
@@ -321,9 +323,10 @@ case "press-path":
   up?.setIntegerValueField(.mouseEventClickState, value: 1); up?.post(tap: .cghidEventTap)
   usleep(150_000)
   CGWarpMouseCursorPosition(saved)   // put the pointer back where it was
+  // Return as soon as the click is posted (the Python side starts watching for the mic); the check is quick and short.
   var goneAfter = false
-  for _ in 0..<6 { usleep(250_000); if !stillThere() { goneAfter = true; break } }
-  emit("answer_click_fallback", ["clicked": true, "point": ["x": point.x, "y": point.y], "element_frame": box, "dialog_changed_after_click": goneAfter, "pointer_restored_to": ["x": saved.x, "y": saved.y]])
+  for _ in 0..<4 { usleep(100_000); if !stillThere() { goneAfter = true; break } }
+  emit("answer_click_fallback", ["clicked": true, "mode": "immediate", "point": ["x": point.x, "y": point.y], "element_frame": box, "dialog_changed_after_click": goneAfter, "pointer_restored_to": ["x": saved.x, "y": saved.y]])
 case "press-text":
   // Presses the clickable element whose text is exactly <label> (e.g. a settings dropdown value), walking up to 4 parents.
   let want = argv.count > 1 ? argv[1] : ""

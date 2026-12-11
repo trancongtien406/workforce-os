@@ -407,3 +407,15 @@ Likely outcome of the next call: `answer_ambiguous` with the frames of all three
 | Click fallback in `zalo-ax press-path`: after AXPress, if the same element is still there ~1.5 s later, post ONE real left click (CGEvent move, down, up) at its freshly read centre, only inside the dialog, then put the pointer back; logged as `answer_click_fallback`. Needs only the Accessibility trust the app has; no osascript | Not yet live tested (deployed, never run against a ring) |
 | Still one press per ring: the lock allows one `press-path` run, which is AXPress plus at most one click | Unit-tested for the log parsing; the click itself Requires a real call |
 | After a successful answer: mic opens, clip plays into BlackHole, other side recorded | Not yet live tested, Requires a real call |
+
+### Zalo call: speed-up after the first end-to-end call (Dec 11, 10:16)
+
+The 10:16 call worked end to end. From the ring: answer decision +0.05 s, click fallback +4.1 s (AXPress plus about 4 s of waiting), in call +5.5 s, mic open +7.1 s, play request +7.9 s, BlackHole open +10.7 s (2.8 s to open), clip start +10.7 s.
+
+| Item | Status |
+| --- | --- |
+| `press-path` skips AXPress (ignored by Zalo's Qt buttons) and posts the one CGEvent click at once, after re-checking role and frame; pointer restored; returns quickly | Not yet live tested |
+| BlackHole output and the record tap are opened in the background when ringing is detected, and used for playback (a missed ring closes them again) | Not yet live tested |
+| After the click, the clip starts as soon as the ZaloCall mic is open (audio state polled every 0.2 s for 25 s); the 0.8 s sleep and the 1 s poll are gone | Not yet live tested |
+| One `latency` log line per answered call: ring_to_click, click_to_mic, mic_to_play, ring_to_play | Unit-tested; Not yet live tested |
+| Expected: ring to clip about 3.5-5 s (was 10.7 s). Depends on how fast Zalo opens the mic after the click (about 3 s at 10:16) | Estimate |

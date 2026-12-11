@@ -89,3 +89,15 @@ def test_press_events_report_axpress_and_the_click_fallback():
     worked = press_events('{"event":"press","ok":true}\n{"event":"answer_press_effect","dialog_changed":true,"click_needed":false}\n')
     assert worked["click_fallback"] is None and worked["dialog_changed"] is True
     assert press_events("garbage\n")["press_ok"] is None
+
+
+def test_helper_mic_open_and_latency_fields():
+    import sys
+    from zalo_call.clip import helper_mic_open, latency_fields
+    assert helper_mic_open({"zalo_processes": [{"bundle": "com.vng.zalo.zalocall", "input_running": True, "output_running": False}]})
+    assert not helper_mic_open({"zalo_processes": [{"bundle": "com.vng.zalo.zalocall", "input_running": False, "output_running": True}]})
+    assert not helper_mic_open({"zalo_processes": [{"bundle": "com.vng.zalo", "input_running": True}]})
+    assert not helper_mic_open(None)
+    fields = latency_fields({"ring": 100.0, "click": 100.5, "mic": 103.0, "play": 103.3})
+    assert fields == {"ring_to_click_s": 0.5, "click_to_mic_s": 2.5, "mic_to_play_s": 0.3, "ring_to_play_s": 3.3}
+    assert latency_fields({"ring": 1.0})["ring_to_play_s"] is None
