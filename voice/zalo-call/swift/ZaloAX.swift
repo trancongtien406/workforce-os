@@ -267,19 +267,23 @@ case "candidates":
   }
   emit("answer_candidates", ["windows": wins])
 case "press-path":
-  // press-path <window>.<child>.<child>... --role AXCheckBox --frame x,y,w,h : presses that element only if it is still the same role and frame.
-  guard argv.count > 1 else { emit("error", ["message": "press-path <w.c.c> --role R --frame x,y,w,h"]); exit(1) }
+  // press-path <window>.<child>.<child>... --role AXCheckBox --frame x,y,w,h : presses that element only if it is still the same role
+  // and frame. Dec 11 09:45: AXPress on the Qt call buttons returns success but Zalo ignores it, so, if the element is still there
+  // after ~1.5 s, ONE real left click (CGEvent move, down, up; no drag) is posted at its freshly read centre. Never osascript.
+  guard argv.count > 1 else { emit("error", ["message": "press-path <w.c.c> --role R --frame x,y,w,h [--no-click]"]); exit(1) }
   let path = argv[1].split(separator: ".").compactMap { Int($0) }
   func argValue(_ name: String) -> String? { if let i = argv.firstIndex(of: name), i + 1 < argv.count { return argv[i + 1] }; return nil }
-  var all: [AXUIElement] = []
-  for (running, bundle) in zaloApps() where bundle.hasSuffix("zalocall") { all += windows(of: AXUIElementCreateApplication(running.processIdentifier)) }
-  guard let first = path.first, first < all.count else { emit("press", ["ok": false, "reason": "window gone"]); exit(4) }
-  var target = all[first]
-  for i in path.dropFirst() {
-    let kids = children(target)
-    guard i < kids.count else { emit("press", ["ok": false, "reason": "path no longer exists"]); exit(4) }
-    target = kids[i]
+  /** The window and element at `path`, read fresh from AX; nil when either is gone. */
+  func resolve() -> (window: AXUIElement, element: AXUIElement)? {
+    var all: [AXUIElement] = []
+    for (running, bundle) in zaloApps() where bundle.hasSuffix("zalocall") { all += windows(of: AXUIElementCreateApplication(running.processIdentifier)) }
+    guard let first = path.first, first < all.count else { return nil }
+    var target = all[first]
+    for i in path.dropFirst() { let kids = children(target); guard i < kids.count else { return nil }; target = kids[i] }
+    return (all[first], target)
   }
+  guard let found = resolve() else { emit("press", ["ok": false, "reason": "window gone"]); exit(4) }
+  let target = found.element
   let role = (attr(target, kAXRoleAttribute) as? String) ?? ""
   if let expected = argValue("--role"), expected != role { emit("press", ["ok": false, "reason": "role changed", "expected": expected, "found": role]); exit(5) }
   if let spec = argValue("--frame") {
@@ -291,6 +295,35 @@ case "press-path":
   let result = AXUIElementPerformAction(target, kAXPressAction as CFString)
   emit("press", ["button": "answer", "kind": "path", "path": argv[1], "role": role, "ok": result == .success, "ax_error": Int(result.rawValue)])
   if result != .success { exit(4) }
+  /** Is the same element (role, non-empty frame) still there? */
+  func stillThere() -> Bool {
+    guard let now = resolve(), (attr(now.element, kAXRoleAttribute) as? String) == role, let f = frameOf(now.element), f["w"]! > 0, f["h"]! > 0 else { return false }
+    return true
+  }
+  var gone = false
+  for _ in 0..<6 { usleep(250_000); if !stillThere() { gone = true; break } }   // about 1.5 s
+  if gone { emit("answer_press_effect", ["dialog_changed": true, "click_needed": false]); exit(0) }
+  if CommandLine.arguments.contains("--no-click") { emit("answer_click_fallback", ["clicked": false, "reason": "--no-click"]); exit(6) }
+  guard let fresh = resolve(), let box = frameOf(fresh.element), let win = frameOf(fresh.window) else { emit("answer_click_fallback", ["clicked": false, "reason": "element vanished before the click"]); exit(0) }
+  let point = CGPoint(x: box["x"]! + box["w"]! / 2, y: box["y"]! + box["h"]! / 2)
+  // Safety: only ever click inside the call dialog itself.
+  guard point.x >= win["x"]!, point.x <= win["x"]! + win["w"]!, point.y >= win["y"]!, point.y <= win["y"]! + win["h"]! else {
+    emit("answer_click_fallback", ["clicked": false, "reason": "centre is outside the dialog", "point": ["x": point.x, "y": point.y], "window": win]); exit(5)
+  }
+  let saved = CGEvent(source: nil)?.location ?? point
+  let source = CGEventSource(stateID: .hidSystemState)
+  CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+  usleep(150_000)   // let Qt see the hover before the click
+  let down = CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: point, mouseButton: .left)
+  down?.setIntegerValueField(.mouseEventClickState, value: 1); down?.post(tap: .cghidEventTap)
+  usleep(70_000)
+  let up = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left)
+  up?.setIntegerValueField(.mouseEventClickState, value: 1); up?.post(tap: .cghidEventTap)
+  usleep(150_000)
+  CGWarpMouseCursorPosition(saved)   // put the pointer back where it was
+  var goneAfter = false
+  for _ in 0..<6 { usleep(250_000); if !stillThere() { goneAfter = true; break } }
+  emit("answer_click_fallback", ["clicked": true, "point": ["x": point.x, "y": point.y], "element_frame": box, "dialog_changed_after_click": goneAfter, "pointer_restored_to": ["x": saved.x, "y": saved.y]])
 case "press-text":
   // Presses the clickable element whose text is exactly <label> (e.g. a settings dropdown value), walking up to 4 parents.
   let want = argv.count > 1 ? argv[1] : ""

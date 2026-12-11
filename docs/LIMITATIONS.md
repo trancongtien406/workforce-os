@@ -396,3 +396,14 @@ Likely outcome of the next call: `answer_ambiguous` with the frames of all three
 | Answer = the RIGHT button of the two big round bottom-row buttons (decline left, accept right) | Not yet live tested, and only supported by convention: the AX child order (left one first) is not layout, and nothing in the tree names the buttons. If wrong, the press declines the call; the log's `answer_outcome` says whether the mic opened |
 | Attempts used to be spent before the dialog existed (4 tries at 00:43:57-00:44:00, none after the dialog appeared at 00:44:04, call missed) | FAILED live. Now an attempt that finds no dialog costs nothing, an AX ringing event tries at once, retries every 0.7 s until one press, connect, or the ring ends; a lock keeps it to one press per ring |
 | `answer_outcome` log line (mic open within 10 s of the press or not) | Not yet live tested |
+
+### Zalo call: the right-hand button is Answer (confirmed), AXPress is ignored (Dec 11, 09:45)
+
+| Item | Status |
+| --- | --- |
+| Ring detected, evidence-based selector chose path `0.0.0.2` (right-hand 53x53 checkbox) and pressed it | Live Tested |
+| The right-hand button is the green Answer button, the left one the red Decline | Live Tested (Tiến's screenshot of the ring dialog at 09:45; the AX tree has no label) |
+| `AXPress` on these Qt buttons returns success (`ax_error 0`) but Zalo ignores it: no connect, `answer_outcome connected=false` | FAILED live |
+| Click fallback in `zalo-ax press-path`: after AXPress, if the same element is still there ~1.5 s later, post ONE real left click (CGEvent move, down, up) at its freshly read centre, only inside the dialog, then put the pointer back; logged as `answer_click_fallback`. Needs only the Accessibility trust the app has; no osascript | Not yet live tested (deployed, never run against a ring) |
+| Still one press per ring: the lock allows one `press-path` run, which is AXPress plus at most one click | Unit-tested for the log parsing; the click itself Requires a real call |
+| After a successful answer: mic opens, clip plays into BlackHole, other side recorded | Not yet live tested, Requires a real call |

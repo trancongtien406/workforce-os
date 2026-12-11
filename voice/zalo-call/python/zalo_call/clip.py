@@ -15,7 +15,7 @@ import wave
 from datetime import datetime
 from pathlib import Path
 
-from zalo_call.answer import choose_answer
+from zalo_call.answer import choose_answer, press_events
 
 RATE = 16000
 DEFAULT_TEXT = ("Xin chào, đây là cuộc gọi thử nghiệm trợ lý AI của anh Tiến. "
@@ -238,7 +238,7 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
     async def zalo_ax(*args: str) -> tuple[str, int | None]:
         proc = await asyncio.create_subprocess_exec(str(home / "bin" / "zalo-ax"), *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         try:
-            out, _ = await asyncio.wait_for(proc.communicate(), 10)
+            out, _ = await asyncio.wait_for(proc.communicate(), 15)
         except asyncio.TimeoutError:
             proc.kill(); return "", None
         return out.decode(errors="replace"), proc.returncode
@@ -280,8 +280,11 @@ async def watch_and_play(home: Path, clip: Path, settings, log, *, answer: bool,
             if frame:
                 args += ["--frame", ",".join(str(round(frame[k], 1)) for k in "xywh")]
             ring["pressed_at"] = time.monotonic()   # one press per ring, whatever the result
-            out, code = await zalo_ax(*args)
-            log("ax", "answer_pressed", path=path, role=element["role"], frame=frame, reason=verdict["reason"], result=out.strip()[:300], returncode=code,
+            out, code = await zalo_ax(*args)   # AXPress, then at most ONE real click if the dialog is still there after ~1.5 s
+            effect = press_events(out)
+            if effect["click_fallback"] is not None:
+                log("ax", "answer_click_fallback", **effect["click_fallback"], press_ok=effect["press_ok"], note="AXPress did not change the dialog; one CGEvent click at the element's centre")
+            log("ax", "answer_pressed", path=path, role=element["role"], frame=frame, reason=verdict["reason"], result=out.strip()[:300], returncode=code, dialog_changed=effect["dialog_changed"],
                 note="then waiting for the call to connect (ZaloCall mic open) before playing the clip")
             asyncio.create_task(check_outcome())
 

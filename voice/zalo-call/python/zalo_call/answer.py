@@ -10,7 +10,7 @@ So an unlabeled element is pressed only when the evidence leaves exactly one cho
   3. visibility: an element with no frame, a tiny frame, or a frame outside the dialog is not on screen (a voice call hides the
      video-answer button);
   4. exactly two big round unlabeled buttons, side by side in the bottom row and centred in the dialog must remain; the right one is Answer
-     (decline left, accept right is the Zalo/phone convention; it is NOT confirmed yet, the 00:44 dump has no label or image name).
+     (confirmed by Tiến's screenshot, Dec 11 09:45: red decline on the left, green answer on the right; the AX tree itself has no label).
 """
 from __future__ import annotations
 
@@ -99,5 +99,25 @@ def choose_answer(snapshot: dict) -> dict:
         return {"decision": "ambiguous", "reason": f"{len(candidates)} big round unlabeled button(s); need exactly two in one bottom row", "considered": considered}
     left, right = pair
     return {"decision": "press", "element": right,
-            "reason": "rightmost of the two big round call buttons in the bottom row (Zalo and phone convention: decline left, accept right; not confirmed by a connected call yet)",
+            "reason": "rightmost of the two big round call buttons in the bottom row (confirmed by Tiến's screenshot of the ring dialog, Dec 11 09:45: red decline left, green answer right)",
             "considered": considered, "other": left["path"]}
+
+
+def press_events(output: str) -> dict:
+    """What `zalo-ax press-path` reported: the AXPress result, whether the dialog changed, and the click fallback (if one was made)."""
+    import json
+    summary: dict = {"press_ok": None, "dialog_changed": None, "click_fallback": None}
+    for line in output.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        name = event.get("event")
+        if name == "press":
+            summary["press_ok"] = bool(event.get("ok"))
+        elif name == "answer_press_effect":
+            summary["dialog_changed"] = bool(event.get("dialog_changed"))
+        elif name == "answer_click_fallback":
+            summary["click_fallback"] = {k: v for k, v in event.items() if k not in ("ts", "stage", "event")}
+            summary["dialog_changed"] = bool(event.get("dialog_changed_after_click")) if event.get("clicked") else summary["dialog_changed"]
+    return summary

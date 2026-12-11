@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from zalo_call.answer import choose_answer  # noqa: E402
+from zalo_call.answer import choose_answer, press_events  # noqa: E402
 
 WINDOW = {"x": 1086.0, "y": 30.0, "w": 344.0, "h": 232.0}
 
@@ -75,3 +75,17 @@ def test_a_labeled_answer_button_wins_and_a_labeled_decline_never_does():
 def test_no_ring_dialog_means_nothing_to_press():
     assert choose_answer({"windows": []})["decision"] == "none"
     assert choose_answer({"windows": [{"index": 0, "subrole": "AXStandardWindow", "frame": WINDOW, "elements": [element([], "AXWindow", label="Zalo")]}]})["decision"] == "none"
+
+
+def test_the_rule_text_records_the_screenshot_confirmation():
+    verdict = choose_answer(dialog(button_frame=HIDE, check_a=LEFT, check_b=RIGHT))
+    assert "screenshot" in verdict["reason"] and "green answer right" in verdict["reason"]
+
+
+def test_press_events_report_axpress_and_the_click_fallback():
+    ignored = '{"event":"press","ok":true,"ax_error":0}\n{"event":"answer_click_fallback","clicked":true,"point":{"x":1299.5,"y":214.5},"dialog_changed_after_click":true}\n'
+    summary = press_events(ignored)
+    assert summary["press_ok"] is True and summary["click_fallback"]["clicked"] is True and summary["dialog_changed"] is True
+    worked = press_events('{"event":"press","ok":true}\n{"event":"answer_press_effect","dialog_changed":true,"click_needed":false}\n')
+    assert worked["click_fallback"] is None and worked["dialog_changed"] is True
+    assert press_events("garbage\n")["press_ok"] is None
