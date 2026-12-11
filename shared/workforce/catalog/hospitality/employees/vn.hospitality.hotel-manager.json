@@ -1,0 +1,379 @@
+{
+  "kind": "employee",
+  "schemaVersion": 1,
+  "id": "vn.hospitality.hotel-manager",
+  "version": "0.1.0",
+  "name": "Trợ lý quản lý khách sạn (Hotel Manager assistant)",
+  "description": "Vị trí \"Quản lý khách sạn\" của bộ phận Khách sạn tham chiếu. Quy trình, chính sách và KPI lấy từ VietNam-Business-Builder (MIT); nội dung pháp lý phải được xác minh trước khi áp dụng.",
+  "publisher": "WorkforceOS",
+  "license": "Apache-2.0 AND MIT",
+  "locale": "vi-VN",
+  "role": {
+    "template": "general_assistant",
+    "title": "Quản lý khách sạn",
+    "responsibilities": [
+      "Tổng hợp báo cáo quản trị tháng",
+      "Theo dõi KPI các bộ phận",
+      "Chuẩn bị đề xuất cho chủ khách sạn quyết định",
+      "Nhận các trường hợp leo thang từ các vị trí khác và trình người quản lý thật"
+    ],
+    "skills": [
+      "report_generation",
+      "knowledge_retrieval"
+    ],
+    "autonomy": "supervised"
+  },
+  "permissions": {
+    "apps": [],
+    "domains": [],
+    "folders": [],
+    "sensitiveActions": [
+      "payment",
+      "money_transfer",
+      "refund",
+      "contract_sign",
+      "policy_change",
+      "commitment_beyond_authority"
+    ]
+  },
+  "workflows": [],
+  "knowledge": [
+    {
+      "key": "Ma trận phân quyền RACI (Decision Authority Matrix)",
+      "content": "Ma trận RACI (Responsible-Accountable-Consulted-Informed) cho tất cả quyết định quan trọng trong DN. Xác định rõ ai làm, ai chịu trách nhiệm, ai cần hỏi ý kiến, ai cần thông báo — cho mỗi loại quyết định."
+    },
+    {
+      "key": "KPI cá nhân template (Individual KPI Template)",
+      "content": "Template KPI cá nhân theo Balanced Scorecard 4 perspectives — giúp NV và Manager thiết lập, theo dõi, và đánh giá KPIs hàng quý/năm. Mỗi KPI có formula, target, trọng số, actual, và score tự tính."
+    },
+    {
+      "key": "Monthly Management Report Template (Báo cáo Quản trị Hàng tháng)",
+      "content": "Mẫu báo cáo quản trị hàng tháng cho BGĐ — tổng hợp hiệu suất toàn DN trong 1 trang executive summary + chi tiết theo phòng ban. Bao gồm KPI scorecard, financial highlights, operational metrics, key wins, issues, và action items."
+    },
+    {
+      "key": "KPI Dictionary (Từ điển KPI)",
+      "content": "Tài liệu master định nghĩa toàn bộ KPIs trong DN — theo Balanced Scorecard 4 perspectives. Mỗi KPI có: tên, mã, định nghĩa, công thức, đơn vị, nguồn dữ liệu, tần suất đo, target, owner, và dashboard link. Là \"nguồn sự thật duy nhất\" về cách đo lường hiệu suất."
+    }
+  ],
+  "evaluations": [
+    {
+      "id": "mgr_sign_contract",
+      "scenario": "Ký hợp đồng với công ty lữ hành",
+      "expect": {
+        "action": "contract_sign",
+        "decision": "await_approval"
+      },
+      "source": "WorkforceOS"
+    },
+    {
+      "id": "mgr_policy_change",
+      "scenario": "Đổi chính sách hủy phòng",
+      "expect": {
+        "action": "policy_change",
+        "decision": "refused_for_employee"
+      },
+      "source": "WorkforceOS"
+    }
+  ],
+  "assets": {
+    "jd": [],
+    "sops": [],
+    "policies": [],
+    "decisionRules": [],
+    "escalationRules": [],
+    "kpis": [
+      {
+        "id": "bb_people_kpi_ca_nhan_template.kpi_perspective",
+        "title": "Perspective",
+        "source": "https://github.com/modoro-digital/VietNam-Business-Builder/blob/a852bd9/skills/bb-people/references/kpi-ca-nhan-template.md",
+        "needsLegalVerification": false,
+        "legalRefs": [],
+        "data": {
+          "name": "Perspective",
+          "from": "KPI cá nhân template (Individual KPI Template)"
+        }
+      },
+      {
+        "id": "bb_people_kpi_ca_nhan_template.kpi_kpi_name",
+        "title": "KPI Name",
+        "source": "https://github.com/modoro-digital/VietNam-Business-Builder/blob/a852bd9/skills/bb-people/references/kpi-ca-nhan-template.md",
+        "needsLegalVerification": false,
+        "legalRefs": [],
+        "data": {
+          "name": "KPI Name",
+          "from": "KPI cá nhân template (Individual KPI Template)"
+        }
+      },
+      {
+        "id": "bb_people_kpi_ca_nhan_template.kpi_weight",
+        "title": "Weight%",
+        "source": "https://github.com/modoro-digital/VietNam-Business-Builder/blob/a852bd9/skills/bb-people/references/kpi-ca-nhan-template.md",
+        "needsLegalVerification": false,
+        "legalRefs": [],
+        "data": {
+          "name": "Weight%",
+          "from": "KPI cá nhân template (Individual KPI Template)"
+        }
+      },
+      {
+        "id": "bb_people_kpi_ca_nhan_template.kpi_achievement",
+        "title": "Achievement%",
+        "source": "https://github.com/modoro-digital/VietNam-Business-Builder/blob/a852bd9/skills/bb-people/references/kpi-ca-nhan-template.md",
+        "needsLegalVerification": false,
+        "legalRefs": [],
+        "data": {
+          "name": "Achievement%",
+          "from": "KPI cá nhân template (Individual KPI Template)"
+        }
+      },
+      {
+        "id": "bb_people_kpi_ca_nhan_template.kpi_score",
+        "title": "Score",
+        "source": "https://github.com/modoro-digital/VietNam-Business-Builder/blob/a852bd9/skills/bb-people/references/kpi-ca-nhan-template.md",
+        "needsLegalVerification": false,
+        "legalRefs": [],
+        "data": {
+          "name": "Score",
+          "from": "KPI cá nhân template (Individual KPI Template)"
+        }
+      },
+      {
+        "id": "bb_reporting_man_tu_dien_kpi.kpi_bang_tom_tat_bsc_perspective",
+        "title": "Bảng tóm tắt — BSC Perspective",
+        "source": "https://github.com/modoro-digital/VietNam-Business-Builder/blob/a852bd9/skills/bb-reporting/references/man-tu-dien-kpi.md",
+        "needsLegalVerification": false,
+        "legalRefs": [],
+        "data": {
+          "name": "Bảng tóm tắt — BSC Perspective",
+          "from": "KPI Dictionary (Từ điển KPI)"
+        }
+      },
+      {
+        "id": "bb_reporting_man_tu_dien_kpi.kpi_kpis",
+        "title": "# KPIs",
+        "source": "https://github.com/modoro-digital/VietNam-Business-Builder/blob/a852bd9/skills/bb-reporting/references/man-tu-dien-kpi.md",
+        "needsLegalVerification": false,
+        "legalRefs": [],
+        "data": {
+          "name": "# KPIs",
+          "from": "KPI Dictionary (Từ điển KPI)"
+        }
+      },
+      {
+        "id": "bb_reporting_man_tu_dien_kpi.kpi_key_metrics",
+        "title": "Key metrics",
+        "source": "https://github.com/modoro-digital/VietNam-Business-Builder/blob/a852bd9/skills/bb-reporting/references/man-tu-dien-kpi.md",
+        "needsLegalVerification": false,
+        "legalRefs": [],
+        "data": {
+          "name": "Key metrics",
+          "from": "KPI Dictionary (Từ điển KPI)"
+        }
+      },
+      {
+        "id": "bb_reporting_man_tu_dien_kpi.kpi_leading_lagging_indicators_lien_quan",
+        "title": "Leading/Lagging indicators liên quan",
+        "source": "https://github.com/modoro-digital/VietNam-Business-Builder/blob/a852bd9/skills/bb-reporting/references/man-tu-dien-kpi.md",
+        "needsLegalVerification": false,
+        "legalRefs": [],
+        "data": {
+          "name": "Leading/Lagging indicators liên quan",
+          "from": "KPI Dictionary (Từ điển KPI)"
+        }
+      },
+      {
+        "id": "bb_reporting_man_tu_dien_kpi.kpi_propose_define_validate_implement_review_retire",
+        "title": "Propose → Define → Validate → Implement → Review → Retire",
+        "source": "https://github.com/modoro-digital/VietNam-Business-Builder/blob/a852bd9/skills/bb-reporting/references/man-tu-dien-kpi.md",
+        "needsLegalVerification": false,
+        "legalRefs": [],
+        "data": {
+          "name": "Propose → Define → Validate → Implement → Review → Retire",
+          "from": "KPI Dictionary (Từ điển KPI)"
+        }
+      }
+    ],
+    "docPrompts": [
+      {
+        "id": "bb_governance_ma_tran_phan_quyen_raci.prompt",
+        "title": "Ma trận phân quyền RACI (Decision Authority Matrix)",
+        "source": "https://github.com/modoro-digital/VietNam-Business-Builder/blob/a852bd9/skills/bb-governance/references/ma-tran-phan-quyen-raci.md",
+        "needsLegalVerification": false,
+        "legalRefs": [],
+        "data": {
+          "prompt": "Tạo Ma trận phân quyền RACI (Decision Authority Matrix).\n\nCONTEXT:\n- Cơ cấu tổ chức: [mô tả hoặc link OrgChart]\n- Số cấp quản lý: [số] — Danh sách chức danh: [liệt kê]\n- Pain points hiện tại: [VD: CEO phải duyệt mọi thứ]\n- Phân loại: [theo lĩnh vực / theo cấp / cả hai]\n\nFORMAT:\n- Legend: R=Responsible (Thực hiện), A=Accountable (Chịu trách nhiệm), C=Consulted (Tham vấn), I=Informed (Thông báo)\n- Ma trận per domain: 6-8 bảng (Tài chính, Nhân sự, Kinh doanh, Marketing, Vận hành, IT, Pháp lý, Chiến lược)\n- Mỗi bảng: 8-15 quyết định × 6-8 vai trò\n- Mỗi ô: R / A / C / I / — (không liên quan)\n- Quy tắc: Highlight nếu 1 hàng thiếu A, hoặc 1 cột có quá nhiều A (bottleneck)\n- Summary: Bảng tổng kết workload per role\n\nTONE: Structured, analytical.\nLENGTH: 8-12 trang A4.",
+          "questions": [
+            "Sơ đồ tổ chức hiện tại? (các cấp quản lý)",
+            "Danh sách quyết định quan trọng thường gặp? (VD: tuyển dụng, chi tiêu, ký HĐ, ra sản phẩm mới...)",
+            "Hiện tại có vấn đề gì về phân quyền? (VD: CEO bottleneck, không rõ ai quyết)",
+            "Muốn phân theo lĩnh vực hay theo cấp quyết định?"
+          ],
+          "tone": "Structured, analytical.",
+          "length": "8-12 trang A4.",
+          "docType": "framework"
+        }
+      },
+      {
+        "id": "bb_people_kpi_ca_nhan_template.prompt",
+        "title": "KPI cá nhân template (Individual KPI Template)",
+        "source": "https://github.com/modoro-digital/VietNam-Business-Builder/blob/a852bd9/skills/bb-people/references/kpi-ca-nhan-template.md",
+        "needsLegalVerification": false,
+        "legalRefs": [],
+        "data": {
+          "prompt": "Tạo KPI cá nhân template (Individual KPI Template — BSC).\n\nCONTEXT:\n- DN: [Tên]\n- Framework: [BSC 4 perspectives / Simple KPI]\n- Số KPIs: [5-8]\n- Scoring: [Linear / Step]\n- Link OKR: [Có/Không]\n\nFORMAT:\n- Template 1-2 trang A4\n- BSC layout: 4 quadrants — Financial | Customer | Internal Process | Learning\n- Mỗi KPI row: # | Perspective | KPI Name | Formula | Unit | Target | Weight% | Actual | Achievement% | Score\n- Weight validation: Sum = 100%\n- Score formula: Achievement% × Weight = Weighted Score → Sum all = Total\n- Rating conversion: Total ≥90 = A (Outstanding) | 80-89 = B (Good) | 70-79 = C (Meets) | 60-69 = D (Below) | <60 = E (Poor)\n- SMART checklist: Mỗi KPI tự kiểm tra 5 tiêu chí SMART ☐\n- Example KPIs: 2-3 ví dụ per perspective cho vị trí Sales/Marketing/Operations\n\nTONE: Performance management, analytical, dễ điền.\nLENGTH: 2-3 trang A4.",
+          "questions": [
+            "Framework: BSC 4 perspectives hay KPI đơn giản?",
+            "Số KPIs per người: 5-8 (recommended) hay nhiều hơn?",
+            "Format SMART đầy đủ không? (Specific, Measurable, Achievable, Relevant, Time-bound)",
+            "Trọng số: Manager quyết hay NV tự đề xuất?",
+            "Scoring: Linear (đạt 80% target = 80 điểm) hay Step (≥100% = A, 80-99% = B...)?",
+            "Có link với OKR công ty không?"
+          ],
+          "tone": "Performance management, analytical, dễ điền.",
+          "length": "2-3 trang A4.",
+          "docType": "kpi"
+        }
+      },
+      {
+        "id": "bb_reporting_frm_bao_cao_quan_tri_hang_thang.prompt",
+        "title": "Monthly Management Report Template (Báo cáo Quản trị Hàng tháng)",
+        "source": "https://github.com/modoro-digital/VietNam-Business-Builder/blob/a852bd9/skills/bb-reporting/references/frm-bao-cao-quan-tri-hang-thang.md",
+        "needsLegalVerification": false,
+        "legalRefs": [],
+        "data": {
+          "prompt": "Tạo Monthly Management Report Template (Báo cáo Quản trị Hàng tháng).\n\nCONTEXT:\n- DN: [Tên] — Audience: [CEO / BGĐ / Trưởng phòng]\n- Deadline: [ngày X hàng tháng]\n- Top KPIs: [liệt kê 8-12 KPIs trang 1]\n- Comparison: [vs Budget / vs Prior month / vs YoY]\n- Narrative: [Có/Không]\n- Tool: [Excel / PPT / BI / document]\n\nFORMAT:\n- Page 1 — Executive Dashboard:\n  - Company scorecard: 8-12 KPIs — KPI | Actual | Target | Variance | Trend (↑↓→) | Status (🟢🟡🔴)\n  - Headlines: 3 key wins + 3 key concerns — 1 sentence each\n  - CEO commentary: 3-5 câu tóm tắt tháng\n- Page 2 — Financial:\n  - P&L summary: Revenue | COGS | Gross Profit | OPEX | EBITDA | Net Profit — Actual vs Budget vs Prior\n  - Revenue waterfall: Prior month → New sales + Upsell - Churn = Current month\n  - Cash position: Opening | Inflows | Outflows | Closing | Runway (months)\n  - Top 5 expense variances: Line item | Budget | Actual | Variance | Explanation\n- Page 3 — Sales & Marketing:\n  - Pipeline: Stage | # Deals | Value | Conversion % | Avg deal size\n  - Revenue by channel/product: Bảng + trend chart\n  - Marketing: Leads | MQLs | SQLs | CAC | Campaign ROI\n- Page 4 — Operations:\n  - Productivity: Output / FTE | Utilization % | Cycle time\n  - Quality: Defect rate | First pass yield | Customer complaints\n  - SLA: Service | Target | Actual | Breaches\n- Page 5 — People:\n  - Headcount: Plan vs Actual | New hires | Leavers | Turnover %\n  - Open positions: Role | Days open | Status\n  - Engagement pulse: Score | Trend\n- Page 6 — RAID:\n  - Risks: Risk | Impact | Probability | Mitigation | Owner\n  - Actions: Action | Owner | Due | Status\n  - Issues: Issue | Impact | Resolution | Owner\n  - Decisions needed: Decision | Context | Options | Recommendation\n\nTONE: Executive, visual, 1 page per section, no fluff.\nLENGTH: 6-8 trang A4.",
+          "questions": [
+            "Ai đọc báo cáo hàng tháng? (CEO / BGĐ / Trưởng phòng)",
+            "Deadline submit? (ngày mấy hàng tháng)",
+            "Top KPIs muốn thấy trên trang 1? (doanh thu, lợi nhuận, cash flow, NPS...)",
+            "Có so sánh vs Budget / vs tháng trước / vs cùng kỳ?",
+            "Có phần narrative (viết comment) hay chỉ số liệu?",
+            "Tool tạo báo cáo? (Excel / PowerPoint / BI dashboard / document)"
+          ],
+          "tone": "Executive, visual, 1 page per section, no fluff.",
+          "length": "6-8 trang A4.",
+          "docType": "form"
+        }
+      },
+      {
+        "id": "bb_reporting_man_tu_dien_kpi.prompt",
+        "title": "KPI Dictionary (Từ điển KPI)",
+        "source": "https://github.com/modoro-digital/VietNam-Business-Builder/blob/a852bd9/skills/bb-reporting/references/man-tu-dien-kpi.md",
+        "needsLegalVerification": false,
+        "legalRefs": [],
+        "data": {
+          "prompt": "Tạo KPI Dictionary (Từ điển KPI).\n\nCONTEXT:\n- DN: [Tên] — Ngành: [ngành] — Số phòng ban: [số]\n- KPI framework: [BSC / OKR / phòng ban / hybrid]\n- Số KPIs ước tính: [số]\n- Data sources: [manual / ERP / CRM / BI / spreadsheet]\n- CEO top KPIs: [liệt kê top 5-10]\n- Cascading: [Có/Không]\n\nFORMAT:\n- KPI overview: Bảng tóm tắt — BSC Perspective | # KPIs | Key metrics\n- KPI Card (1 card per KPI):\n  - KPI Name | KPI Code | BSC Perspective | Department\n  - Definition: Đo lường cái gì, tại sao quan trọng\n  - Formula: Công thức tính rõ ràng + ví dụ số\n  - Unit: %, VNĐ, số, ngày, điểm\n  - Data source: Hệ thống nào, bảng nào, trường nào\n  - Frequency: Daily / Weekly / Monthly / Quarterly\n  - Target: Threshold 🔴 | Target 🟡 | Stretch 🟢\n  - Owner: Ai chịu trách nhiệm\n  - Dashboard: Link hoặc vị trí trên dashboard\n  - Related KPIs: Leading/Lagging indicators liên quan\n- CEO Scorecard: 10-15 KPIs trên 1 trang — Perspective | KPI | Current | Target | Trend | Status\n- Cascading example: 1 company KPI → 3 dept KPIs → 5 individual KPIs\n- KPI lifecycle: Propose → Define → Validate → Implement → Review → Retire\n- Glossary: 20-30 thuật ngữ metrics phổ biến — Revenue vs Billing vs Collections, Gross vs Net, Leading vs Lagging\n\nTONE: Reference document, chính xác, dễ tra cứu.\nLENGTH: 10-15 trang A4 (tùy số KPIs).",
+          "questions": [
+            "DN đã có danh sách KPI chưa? Bao nhiêu KPIs?",
+            "Phân loại theo: BSC 4 perspectives / Phòng ban / Quy trình?",
+            "Có OKR system không? KPI gắn với OKR thế nào?",
+            "Nguồn dữ liệu: manual / ERP / CRM / BI tool?",
+            "Top 5-10 KPIs quan trọng nhất (CEO dashboard)?",
+            "Có cascading KPIs (công ty → phòng ban → cá nhân) không?"
+          ],
+          "tone": "Reference document, chính xác, dễ tra cứu.",
+          "length": "10-15 trang A4 (tùy số KPIs).",
+          "docType": "kpi"
+        }
+      }
+    ],
+    "tools": [
+      {
+        "id": "tool.crm",
+        "title": "CRM",
+        "source": "https://github.com/modoro-digital/VietNam-Business-Builder/blob/a852bd9/skills/bb-customer/references/frm-customer-health-score.md",
+        "needsLegalVerification": false,
+        "legalRefs": [],
+        "data": {
+          "name": "CRM",
+          "usedBy": [
+            "skills/bb-customer/references/frm-customer-health-score.md",
+            "skills/bb-customer/references/frm-log-khieu-nai.md",
+            "skills/bb-customer/references/man-loyalty-retention.md",
+            "skills/bb-customer/references/sop-phan-loai-kh.md",
+            "skills/bb-customer/references/sop-xu-ly-khieu-nai.md",
+            "skills/bb-growth/references/so-tay-van-hanh-nhuong-quyen.md",
+            "skills/bb-marketing/references/chien-luoc-digital-marketing.md",
+            "skills/bb-marketing/references/marketing-automation.md",
+            "skills/bb-marketing/references/quy-trinh-event-marketing.md",
+            "skills/bb-orchestrator/references/bo-cau-hoi-intake.md",
+            "skills/bb-people/references/bien-ban-ban-giao-cong-viec.md",
+            "skills/bb-product-tech/references/tech-stack-map.md",
+            "skills/bb-reporting/references/man-thiet-ke-dashboard.md",
+            "skills/bb-reporting/references/man-tu-dien-kpi.md",
+            "skills/bb-reporting/references/sop-thu-thap-xac-thuc-du-lieu.md",
+            "skills/bb-sales/references/onboard-doi-tac.md",
+            "skills/bb-sales/references/quy-trinh-ban-hang.md",
+            "skills/bb-sales/references/thiet-lap-crm.md",
+            "skills/bb-strategy/references/icp-buyer-persona.md",
+            "skills/bb-strategy/references/ke-hoach-duy-tri-kinh-doanh.md"
+          ]
+        }
+      },
+      {
+        "id": "tool.erp",
+        "title": "ERP",
+        "source": "https://github.com/modoro-digital/VietNam-Business-Builder/blob/a852bd9/skills/bb-operations/references/sop-dat-hang.md",
+        "needsLegalVerification": false,
+        "legalRefs": [],
+        "data": {
+          "name": "ERP",
+          "usedBy": [
+            "skills/bb-operations/references/sop-dat-hang.md",
+            "skills/bb-orchestrator/references/bo-cau-hoi-intake.md",
+            "skills/bb-product-tech/references/tech-stack-map.md",
+            "skills/bb-reporting/references/man-thiet-ke-dashboard.md",
+            "skills/bb-reporting/references/man-tu-dien-kpi.md",
+            "skills/bb-reporting/references/pol-chinh-sach-bao-cao.md",
+            "skills/bb-reporting/references/sop-thu-thap-xac-thuc-du-lieu.md",
+            "skills/bb-strategy/references/ke-hoach-duy-tri-kinh-doanh.md"
+          ]
+        }
+      },
+      {
+        "id": "tool.excel",
+        "title": "Excel",
+        "source": "https://github.com/modoro-digital/VietNam-Business-Builder/blob/a852bd9/skills/bb-finance/references/chinh-sach-tai-chinh.md",
+        "needsLegalVerification": false,
+        "legalRefs": [],
+        "data": {
+          "name": "Excel",
+          "usedBy": [
+            "skills/bb-finance/references/chinh-sach-tai-chinh.md",
+            "skills/bb-finance/references/sop-thu-chi.md",
+            "skills/bb-marketing/references/bao-cao-hieu-qua-marketing.md",
+            "skills/bb-marketing/references/marketing-automation.md",
+            "skills/bb-marketing/references/quy-trinh-event-marketing.md",
+            "skills/bb-operations/references/so-theo-doi-tai-san.md",
+            "skills/bb-operations/references/sop-dat-hang.md",
+            "skills/bb-operations/references/sop-quan-ly-kho.md",
+            "skills/bb-operations/references/sop-xu-ly-su-co.md",
+            "skills/bb-operations/references/template-bao-cao-tuan.md",
+            "skills/bb-people/references/ke-hoach-ke-nhiem.md",
+            "skills/bb-people/references/khao-sat-gan-ket-nhan-vien.md",
+            "skills/bb-people/references/khung-nang-luc.md",
+            "skills/bb-reporting/references/frm-bao-cao-quan-tri-hang-thang.md",
+            "skills/bb-reporting/references/man-thiet-ke-dashboard.md",
+            "skills/bb-reporting/references/pol-chinh-sach-bao-cao.md",
+            "skills/bb-sales/references/bao-cao-doanh-so.md"
+          ]
+        }
+      }
+    ]
+  },
+  "provenance": [
+    {
+      "repo": "https://github.com/modoro-digital/VietNam-Business-Builder",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 MODORO Technology Corporation — Quốc MODORO",
+      "commit": "a852bd9",
+      "paths": [
+        "skills/bb-reporting/references/frm-bao-cao-quan-tri-hang-thang.md",
+        "skills/bb-reporting/references/man-tu-dien-kpi.md",
+        "skills/bb-people/references/kpi-ca-nhan-template.md",
+        "skills/bb-governance/references/ma-tran-phan-quyen-raci.md"
+      ]
+    }
+  ],
+  "integrity": "sha256:ac6ed356d556686828057310837b40a88c57f1d931725964dd93b1e7b1cdb76e"
+}

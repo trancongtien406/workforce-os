@@ -56,6 +56,12 @@ export interface BotCreateRouteDeps {
   wireBot(bot: BotRecord): WireBot;
   /** A Team Cloud: a new bot records who created it, and may name who it reports to. */
   team?: { name: string; people: Pick<TeamPeople, "has"> } | null;
+  /** WorkforceOS: New bot's role template, skills, scope, autonomy and approval policy (body.workforce). `check` validates
+   * it before the bot is made; `adopt` makes the bot's linked employee once it is. Absent: body.workforce is refused. */
+  workforce?: {
+    check(raw: unknown): { ok: true; input: unknown } | { ok: false; error: string };
+    adopt(bot: BotRecord, input: unknown, auth: RequestAuth): { employeeId: string };
+  };
   /** Starts writing personal answers for a new bot's setup card; never awaited. */
   personaliseSetupCard?(bot: BotRecord): void;
   /** The Chief of Staff of a scope changed: these bots' flags did. */
@@ -153,6 +159,9 @@ export function createBotCreateRoutes(deps: BotCreateRouteDeps): RouteHandler {
       body = rest;
       const requestedSection = typeof body.section === "string" ? body.section.trim() : "";
       const effectiveDefaults = mergeBotCreationDefaults(cfg.newBotDefaults, requestedSection ? deps.departmentDefaults?.(requestedSection) : undefined);
+      const workforceAsk = body.workforce === undefined || body.workforce === null ? undefined : deps.workforce ? deps.workforce.check(body.workforce) : { ok: false as const, error: "WorkforceOS is not available here" };
+      if (workforceAsk && !workforceAsk.ok) return json(res, 400, { error: workforceAsk.error });
+      if ("workforce" in body) { const { workforce: _workforce, ...rest } = body; body = rest; }
       const template = resolveBotCreationDefaults(effectiveDefaults, body);
       const settings = template.profile;
       if (body.preset !== undefined && (typeof body.preset !== "string" || !/^[\w-]{1,64}$/.test(body.preset))) {
@@ -312,9 +321,14 @@ export function createBotCreateRoutes(deps: BotCreateRouteDeps): RouteHandler {
         try { routines!.update(routine.id, { enabled: true }); }
         catch { warnings.push(`Bot created; routine ${routine.id} could not be activated.`); }
       }
+      let employee: { employeeId: string } | undefined;
+      if (workforceAsk?.ok && deps.workforce) {
+        try { employee = deps.workforce.adopt(store.bot(bot.id) ?? bot, workforceAsk.input, auth); }
+        catch (error) { warnings.push(`Bot created; its WorkforceOS employee could not be made: ${(error as Error).message}`); }
+      }
       deps.personaliseSetupCard?.(bot);
       return json(res, 201, {
-        ...(warnings.length ? { warnings } : {}), ...(deps.paused(bot.id) ? { paused: true } : {}),
+        ...(warnings.length ? { warnings } : {}), ...(employee ? { workforce: employee } : {}), ...(deps.paused(bot.id) ? { paused: true } : {}),
         bot: {
           ...wireBot(bot),
           messages: store.messagesFor(bot.threadId),

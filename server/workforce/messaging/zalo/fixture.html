@@ -1,0 +1,92 @@
+<!doctype html>
+<!-- Local test fixture that mimics the STRUCTURE of the Zalo web app (conversation list, chat pane, composer). It is
+     not Zalo's real markup and contains no real customer data. Used by zalo.test.ts and the preview. -->
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Zalo (fixture)</title>
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; display: flex; height: 100vh; }
+  #login { margin: auto; text-align: center; }
+  aside { width: 300px; border-right: 1px solid #ddd; overflow: auto; }
+  main { flex: 1; display: flex; flex-direction: column; }
+  [data-zalo='conv-item'] { padding: 10px; cursor: pointer; border-bottom: 1px solid #eee; }
+  [data-zalo='conv-item'].active { background: #e5efff; }
+  [data-zalo='unread'] { background: #e53935; color: #fff; border-radius: 9px; padding: 0 6px; float: right; }
+  [data-zalo='message-list'] { flex: 1; overflow: auto; padding: 12px; }
+  [data-zalo='message'] { margin: 6px 0; max-width: 70%; padding: 6px 10px; border-radius: 8px; background: #f1f1f1; }
+  [data-zalo='message'].me { margin-left: auto; background: #d6e8ff; }
+  [data-zalo='composer'] { border-top: 1px solid #ddd; padding: 10px; min-height: 22px; outline: none; }
+</style>
+</head>
+<body>
+<script>
+  const state = {
+    loggedIn: !location.search.includes("login=1"),
+    active: null,
+    seq: 100,
+    convs: [
+      { id: "u_1001", name: "Chị Hoa", unread: 1, messages: [{ id: "m1", me: false, author: "Chị Hoa", text: "Em ơi còn phòng đôi tối 20/12 không?", time: "09:12" }] },
+      { id: "u_1002", name: "Anh Minh", unread: 0, messages: [{ id: "m2", me: false, author: "Anh Minh", text: "Cảm ơn khách sạn nhé", time: "Hôm qua" }, { id: "m3", me: true, author: "", text: "Dạ cảm ơn anh!", time: "Hôm qua" }] },
+    ],
+  };
+  const el = (tag, attrs = {}, text) => { const node = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v); if (text !== undefined) node.textContent = text; return node; };
+  function render() {
+    document.body.querySelectorAll("aside, main, #login").forEach((n) => n.remove());
+    if (!state.loggedIn) { const login = el("div", { id: "login", "data-zalo": "qr-login" }); login.append(el("h2", {}, "Đăng nhập Zalo"), el("p", {}, "Quét mã QR bằng ứng dụng Zalo")); document.body.append(login); return; }
+    const aside = el("aside");
+    const search = el("input", { "data-zalo": "search-input", placeholder: "Tìm kiếm" });
+    const results = el("div", { id: "results" });
+    search.addEventListener("input", () => {
+      results.replaceChildren(...(search.value ? state.convs.filter((c) => c.name.toLowerCase().includes(search.value.toLowerCase())).map((c) => el("div", { "data-zalo": "search-result", "data-id": c.id }, c.name)) : []));
+    });
+    const list = el("div", { "data-zalo": "conversation-list" });
+    for (const c of state.convs) {
+      const item = el("div", { "data-zalo": "conv-item", "data-id": c.id, class: c.id === state.active ? "active" : "" });
+      if (c.unread) item.append(el("span", { "data-zalo": "unread" }, String(c.unread)));
+      item.append(el("div", { "data-zalo": "conv-name" }, c.name), el("div", { "data-zalo": "conv-preview" }, c.messages.at(-1)?.text ?? ""));
+      item.addEventListener("click", () => { state.active = c.id; c.unread = 0; render(); });
+      list.append(item);
+    }
+    aside.append(search, results, list);
+    const main = el("main");
+    const conv = state.convs.find((c) => c.id === state.active);
+    if (conv) {
+      main.append(el("header", { "data-zalo": "chat-header", "data-id": conv.id }, conv.name));
+      const messages = el("div", { "data-zalo": "message-list" });
+      for (const m of conv.messages) {
+        const row = el("div", { "data-zalo": "message", "data-id": m.id, class: m.me ? "me" : "" });
+        if (!m.me) row.append(el("div", { "data-zalo": "message-author" }, m.author));
+        row.append(el("div", { "data-zalo": "message-text" }, m.text), el("small", { "data-zalo": "message-time" }, m.time));
+        if (m.me) row.append(el("span", { "data-zalo": "message-status", "data-state": m.state ?? "sent" }, m.state ?? "sent"));
+        messages.append(row);
+      }
+      const composer = el("div", { "data-zalo": "composer", contenteditable: "true" });
+      composer.textContent = state.composer ?? "";
+      composer.addEventListener("input", () => { state.composer = composer.textContent; });
+      composer.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); send(conv, composer.textContent); } });
+      const button = el("button", { "data-zalo": "send" }, "Gửi");
+      button.addEventListener("click", () => send(conv, composer.textContent));
+      main.append(messages, composer, button);
+    }
+    document.body.append(aside, main);
+  }
+  function send(conv, text) {
+    if (!text.trim()) return;
+    const m = { id: `m${++state.seq}`, me: true, author: "", text, time: "now", state: "sending" };
+    conv.messages.push(m);
+    state.composer = "";
+    render();
+    setTimeout(() => { m.state = text.includes("[fail]") ? "error" : "sent"; render(); }, 120);
+  }
+  // Test hooks: the outside world (customers, a person at another device).
+  window.fixture = {
+    receive(id, author, text) { let c = state.convs.find((x) => x.id === id); if (!c) { c = { id, name: author, unread: 0, messages: [] }; state.convs.unshift(c); } c.messages.push({ id: `m${++state.seq}`, me: false, author, text, time: "now" }); if (state.active !== id) c.unread += 1; render(); },
+    humanReply(id, text) { const c = state.convs.find((x) => x.id === id); c.messages.push({ id: `m${++state.seq}`, me: true, author: "", text, time: "now" }); render(); },
+    humanTypes(text) { state.composer = text; render(); },
+    logout() { state.loggedIn = false; render(); },
+  };
+  render();
+</script>
+</body>
+</html>

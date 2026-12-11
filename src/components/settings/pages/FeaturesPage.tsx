@@ -6,6 +6,7 @@ import { api, type ConfigStatus } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { SettingRow, SettingsGroup, SettingsRows, Switch } from "../../SettingsPrimitives";
 import { useSettingsShell } from "../settings-shell";
+import { ZaloCallTestCard } from "../../workforce/ZaloCallTestCard"; // WorkforceOS: Zalo call test section
 
 const COPY: Record<Feature, { title: LocaleKey; line: LocaleKey }> = {
   skillBurger: { title: "settings.features.skillBurger", line: "settings.features.skillBurgerLine" },
@@ -57,6 +58,7 @@ export function FeaturesPage() {
         {ctx.advanced && <FeatureRow name="skillsLibrary" />}
         <FeatureRow name="promotions" />
       </SettingsRows>
+      <div className="mt-4"><ZaloCallTestCard /></div>
     </SettingsGroup>
   );
 }

@@ -1,0 +1,578 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://workforceos.dev/schemas/employee-package.json",
+  "title": "WorkforceOS Employee Package manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "schemaVersion",
+    "id",
+    "version",
+    "name",
+    "publisher",
+    "license",
+    "role",
+    "permissions",
+    "integrity"
+  ],
+  "properties": {
+    "kind": {
+      "const": "employee"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "publisher": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "license": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "locale": {
+      "type": "string",
+      "maxLength": 20
+    },
+    "role": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "template",
+        "title"
+      ],
+      "properties": {
+        "template": {
+          "enum": [
+            "general_assistant",
+            "receptionist",
+            "accountant",
+            "sales",
+            "blank"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "responsibilities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "maxItems": 50
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "maxItems": 100
+        },
+        "autonomy": {
+          "enum": [
+            "supervised",
+            "approval_for_sensitive",
+            "autonomous_in_scope"
+          ]
+        }
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What the employee asks for. Install never grants these: an admin reviews and grants each one.",
+      "properties": {
+        "apps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "maxItems": 50
+        },
+        "domains": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 253
+          },
+          "maxItems": 100
+        },
+        "folders": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "maxItems": 50
+        },
+        "sensitiveActions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "payment",
+              "money_transfer",
+              "refund",
+              "contract_sign",
+              "data_delete",
+              "permission_change",
+              "sensitive_data_export",
+              "policy_change",
+              "commitment_beyond_authority",
+              "irreversible"
+            ]
+          }
+        }
+      }
+    },
+    "workflows": {
+      "type": "array",
+      "maxItems": 200,
+      "description": "Declarative workflow definitions. They install as drafts and must be tested and approved again in the new organization.",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "intent",
+          "steps"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "intent": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    "knowledge": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "content"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 20000
+          }
+        }
+      }
+    },
+    "evaluations": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "expect"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workflowId": {
+            "type": "string"
+          },
+          "scenario": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "params": {
+            "type": "object"
+          },
+          "expect": {
+            "type": "object"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "integrity": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "assets": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Structured operating knowledge: guidance for the employee and the people supervising it. None of it grants permissions or executes.",
+      "properties": {
+        "jd": {
+          "type": "array",
+          "maxItems": 300,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "source": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "needsLegalVerification": {
+                "type": "boolean"
+              },
+              "legalRefs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                }
+              },
+              "data": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "sops": {
+          "type": "array",
+          "maxItems": 300,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "source": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "needsLegalVerification": {
+                "type": "boolean"
+              },
+              "legalRefs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                }
+              },
+              "data": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "policies": {
+          "type": "array",
+          "maxItems": 300,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "source": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "needsLegalVerification": {
+                "type": "boolean"
+              },
+              "legalRefs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                }
+              },
+              "data": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "decisionRules": {
+          "type": "array",
+          "maxItems": 300,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "source": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "needsLegalVerification": {
+                "type": "boolean"
+              },
+              "legalRefs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                }
+              },
+              "data": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "escalationRules": {
+          "type": "array",
+          "maxItems": 300,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "source": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "needsLegalVerification": {
+                "type": "boolean"
+              },
+              "legalRefs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                }
+              },
+              "data": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "kpis": {
+          "type": "array",
+          "maxItems": 300,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "source": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "needsLegalVerification": {
+                "type": "boolean"
+              },
+              "legalRefs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                }
+              },
+              "data": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "docPrompts": {
+          "type": "array",
+          "maxItems": 300,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "source": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "needsLegalVerification": {
+                "type": "boolean"
+              },
+              "legalRefs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                }
+              },
+              "data": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "tools": {
+          "type": "array",
+          "maxItems": 300,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "source": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "needsLegalVerification": {
+                "type": "boolean"
+              },
+              "legalRefs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                }
+              },
+              "data": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "provenance": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "repo",
+          "license"
+        ],
+        "properties": {
+          "repo": {
+            "type": "string"
+          },
+          "license": {
+            "type": "string"
+          },
+          "copyright": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

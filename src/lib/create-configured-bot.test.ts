@@ -30,6 +30,33 @@ describe("configured bot creation", () => {
     return { draft, events, bodies, request, approvals };
   }
 
+  it("keeps the WorkforceOS employee rules the server put in the soul when the template has its own soul", async () => {
+    const f = fixture("ask");
+    f.draft.patch({ soul: "You are a capable, plain-spoken assistant." });
+    const plain = f.request;
+    const request = vi.fn(async (path: string, init?: RequestInit) => {
+      const out = await (plain as unknown as (p: string, i?: RequestInit) => Promise<{ bot: Bot }>)(path, init);
+      if (init?.method === "POST" && path === "/api/bots") return { bot: { ...out.bot, soul: "Bạn là Lễ tân. Dùng create_task và request_approval." } };
+      return out;
+    }) as unknown as typeof api;
+    const result = await createConfiguredBot(f.draft, request, persistBotUpdate, f.approvals, undefined, undefined, { roleTemplate: "receptionist" });
+    expect(f.bodies[0]).toMatchObject({ workforce: { roleTemplate: "receptionist" } });
+    expect(result.bot.soul).toContain("You are a capable, plain-spoken assistant.");
+    expect(result.bot.soul).toContain("create_task và request_approval");
+  });
+
+  it("keeps This computer the server chose for an employee allowed a real browser when the draft is on Auto", async () => {
+    const f = fixture("ask");
+    const plain = f.request;
+    const request = vi.fn(async (path: string, init?: RequestInit) => {
+      const out = await (plain as unknown as (p: string, i?: RequestInit) => Promise<{ bot: Bot }>)(path, init);
+      if (init?.method === "POST" && path === "/api/bots") return { bot: { ...out.bot, computer: "local" } as Bot };
+      return out;
+    }) as unknown as typeof api;
+    await createConfiguredBot(f.draft, request, persistBotUpdate, f.approvals, undefined, undefined, { roleTemplate: "receptionist", scope: { allowedApps: ["Safari"] } });
+    for (const body of f.bodies.slice(1)) expect(body).not.toHaveProperty("computer");
+  });
+
   it("sets the chosen audience in the first creation request", async () => {
     const f = fixture("ask");
     await createConfiguredBot(f.draft, f.request, persistBotUpdate, f.approvals, "admins");
