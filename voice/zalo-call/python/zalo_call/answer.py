@@ -17,6 +17,7 @@ from __future__ import annotations
 ANSWER_WORDS = ("trả lời", "nghe", "chấp nhận", "answer", "accept", "nhấc máy")
 NOT_ANSWER_WORDS = ("từ chối", "decline", "reject", "kết thúc", "gác máy", "bỏ qua", "đóng", "close", "tắt", "nhắn tin", "hủy", "cancel", "ẩn", "video")
 PRESSABLE_ROLES = ("AXButton", "AXCheckBox", "AXRadioButton")
+NO_CAMERA_WORDS = ("không mở camera", "without camera", "no camera", "tắt camera")
 MIN_SIDE = 24.0       # points; the call buttons are large round icons
 ROUND_TOLERANCE = 0.25  # |w-h| / max(w,h)
 
@@ -69,6 +70,14 @@ def call_button_pair(elements: list[dict], window: dict | None) -> tuple[dict, d
     return a, b
 
 
+def _on_screen(element: dict, window: dict | None) -> bool:
+    """Has a real frame inside the dialog (a hidden Qt widget has an empty frame)."""
+    frame = element.get("frame")
+    if not frame or not window or float(frame.get("w", 0)) <= 0 or float(frame.get("h", 0)) <= 0:
+        return False
+    return _inside({k: float(frame[k]) for k in "xywh"}, {k: float(window[k]) for k in "xywh"})
+
+
 def ring_window(snapshot: dict) -> dict | None:
     for window in snapshot.get("windows", []):
         texts = " ".join(str(e.get("label") or "") + " " + str(e.get("value") or "") for e in window.get("elements", [])).lower()
@@ -83,11 +92,17 @@ def choose_answer(snapshot: dict) -> dict:
     if window is None:
         return {"decision": "none", "reason": "no ZaloCall ring dialog", "considered": []}
     wframe = window.get("frame") or None
-    pressable = [e for e in window.get("elements", []) if e.get("role") in PRESSABLE_ROLES and "AXPress" in (e.get("actions") or []) and e.get("enabled", True)]
+    # Clicks do the pressing now (AXPress is ignored by these Qt buttons), so AXPress and the AX "enabled" flag are not required: on the video
+    # ring (Dec 11 10:37) the right button and the caption button both read enabled=false and had no actions, yet the click answered.
+    pressable = [e for e in window.get("elements", []) if e.get("role") in PRESSABLE_ROLES and _on_screen(e, wframe)]
     considered = [{"path": e["path"], "role": e["role"], "label": _label(e)[:40], "frame": e.get("frame")} for e in pressable]
     labeled = [e for e in pressable if _label(e) and _has(_label(e), ANSWER_WORDS) and not _has(_label(e), NOT_ANSWER_WORDS)]
+    if len(labeled) > 1:   # video ring: prefer "answer without camera" if it is there
+        no_camera = [e for e in labeled if _has(_label(e), NO_CAMERA_WORDS)]
+        labeled = no_camera if len(no_camera) == 1 else labeled
     if len(labeled) == 1:
-        return {"decision": "press", "element": labeled[0], "reason": "labeled as answer", "considered": considered}
+        why = "labeled as answer without camera (video ring)" if _has(_label(labeled[0]), NO_CAMERA_WORDS) else "labeled as answer"
+        return {"decision": "press", "element": labeled[0], "reason": why, "considered": considered}
     if len(labeled) > 1:
         return {"decision": "ambiguous", "reason": "several elements are labeled as answer", "considered": considered}
     unlabeled = [e for e in pressable if not _label(e)]

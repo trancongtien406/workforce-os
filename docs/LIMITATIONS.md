@@ -419,3 +419,15 @@ The 10:16 call worked end to end. From the ring: answer decision +0.05 s, click 
 | After the click, the clip starts as soon as the ZaloCall mic is open (audio state polled every 0.2 s for 25 s); the 0.8 s sleep and the 1 s poll are gone | Not yet live tested |
 | One `latency` log line per answered call: ring_to_click, click_to_mic, mic_to_play, ring_to_play | Unit-tested; Not yet live tested |
 | Expected: ring to clip about 3.5-5 s (was 10.7 s). Depends on how fast Zalo opens the mic after the click (about 3 s at 10:16) | Estimate |
+
+### Zalo call: video call answered in 1.7 s, then the watch stopped answering (Dec 11, 10:37-10:38)
+
+| Item | Status |
+| --- | --- |
+| Call 1 (VIDEO ring "Cuộc gọi video đến", caption button "Trả lời không mở camera") answered by an immediate click: ring to click 1.13 s, click to mic 0.61 s, ring to play 1.74 s | Live Tested |
+| The caller ended at 10:38:02.8 but the clip kept playing until 10:38:12.7 (playback and recording were not stopped on call end) | FAILED live. Now playback checks the stop flag every 200 ms and the output stream is aborted, so the clip is silenced at once; recording and the warm devices are closed |
+| Rings 2 (10:38:07) and 3 (10:38:19, 35 s) got no answer_decision: the old ring state (pressed, lock) and the running playback were never reset | FAILED live. Now one "episode" per ring, replaced whole on a new AX ringing transition or when a call ends (`zalo_call/watcher.py`) |
+| New ring right after a call, and a ring while the old playback is still finishing | Unit-tested with fakes; Not yet live tested |
+| Ringing > 3 s with no answer_decision logs `answer_stalled` and retries | Unit-tested; Not yet live tested |
+| Video ring: click the labeled "Trả lời không mở camera" button if present (the logged label says which button was clicked), else the right-hand green button; AXPress/enabled flags are no longer required (the video dialog's buttons read disabled yet the click worked) | Unit-tested on a sanitized video fixture; Not yet live tested. At 10:37 the click went to the right-hand round button and the call connected |
+| A ring while a call is connected (call waiting) is not answered | Unit-tested |

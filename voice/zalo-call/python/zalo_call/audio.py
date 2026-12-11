@@ -60,6 +60,10 @@ class BlackHoleOutput:
 
     def close(self) -> None:
         try:
-            self.stream.stop(); self.stream.close()
+            try:
+                self.stream.abort()   # drop what is still buffered: a hang-up must silence the clip at once
+            except Exception:  # noqa: BLE001
+                self.stream.stop()
+            self.stream.close()
         finally:
             self.log("blackhole", "close", device=self.name, written_s=round(self.written_s, 2))

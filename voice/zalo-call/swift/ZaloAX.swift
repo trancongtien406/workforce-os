@@ -253,8 +253,12 @@ case "candidates":
       var elements: [[String: Any]] = []
       func visit(_ e: AXUIElement, _ path: [Int]) {
         if elements.count > 300 { return }
-        var item: [String: Any] = ["path": path, "role": (attr(e, kAXRoleAttribute) as? String) ?? "", "subrole": (attr(e, kAXSubroleAttribute) as? String) ?? "",
-          "label": text(e), "actions": actionNames(e), "enabled": (attr(e, kAXEnabledAttribute) as? Bool) ?? true,
+        let role = (attr(e, kAXRoleAttribute) as? String) ?? ""
+        // A Qt button can carry its caption in a child text ("Trả lời không mở camera" on the video ring, seen Dec 11 10:37): use it as the label.
+        var caption = text(e)
+        if caption.isEmpty && role == "AXButton" { caption = children(e).map { text($0) }.filter { !$0.isEmpty }.joined(separator: " ") }
+        var item: [String: Any] = ["path": path, "role": role, "subrole": (attr(e, kAXSubroleAttribute) as? String) ?? "",
+          "label": caption, "actions": actionNames(e), "enabled": (attr(e, kAXEnabledAttribute) as? Bool) ?? true,
           "value": String(describing: attr(e, kAXValueAttribute) ?? "" as AnyObject).prefix(40).description]
         if let f = frameOf(e) { item["frame"] = f }
         elements.append(item)
